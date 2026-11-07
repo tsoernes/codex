@@ -410,6 +410,12 @@ async fn schedule_startup_prewarm_inner(
                     session.services.image_store.as_ref(),
                 )
                 .await;
+            crate::context_archive::project_for_session(
+                &session,
+                &startup_turn_context,
+                &mut history,
+            )
+            .await?;
             session
                 .services
                 .executed_tool_calls

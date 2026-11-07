@@ -305,6 +305,7 @@ async fn run_compact_task_inner_impl(
                 sess.services.image_store.as_ref(),
             )
             .await;
+        crate::context_archive::project_for_session(&sess, &turn_context, &mut turn_input).await?;
         sess.services
             .executed_tool_calls
             .attach_to_compaction_prompt(&mut turn_input);

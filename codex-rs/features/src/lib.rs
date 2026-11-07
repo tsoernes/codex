@@ -461,6 +461,8 @@ pub enum Feature {
     Goals,
     /// Add current context-window metadata to model-visible context.
     TokenBudget,
+    /// Enable reversible, local thread-scoped model-context archiving.
+    ThreadContextArchive,
     /// Enables experimental context management.
     ContextManagement,
     /// Track and report a shared token budget across a session's agent threads.
@@ -2209,6 +2211,12 @@ pub const FEATURES: &[FeatureSpec] = &[
     FeatureSpec {
         id: Feature::TokenBudget,
         key: "token_budget",
+        stage: Stage::UnderDevelopment,
+        default_enabled: false,
+    },
+    FeatureSpec {
+        id: Feature::ThreadContextArchive,
+        key: "thread_context_archive",
         stage: Stage::UnderDevelopment,
         default_enabled: false,
     },

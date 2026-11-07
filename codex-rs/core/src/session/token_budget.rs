@@ -245,3 +245,49 @@ mod tests {
         }
     }
 }
+
+/// Send at most one archive-pressure reminder per context window.
+pub(super) async fn maybe_record_archive_reminder(
+    sess: &Session,
+    turn: &TurnContext,
+    status: &super::context_window::ContextWindowTokenStatus,
+) {
+    if !crate::context_archive::enabled(sess, turn) {
+        return;
+    }
+    let ratio = |used: i64, limit: Option<i64>| {
+        limit
+            .filter(|limit| *limit > 0)
+            .map(|limit| (used.max(0) as f64 / limit as f64).clamp(0.0, 1.0))
+    };
+    let pressure = [
+        ratio(
+            status.active_context_tokens,
+            status.full_context_window_limit,
+        ),
+        ratio(
+            status.auto_compact_scope_tokens,
+            status.auto_compact_scope_limit,
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .fold(0.0f64, f64::max);
+    if pressure < 0.65 || status.token_limit_reached {
+        return;
+    }
+    let due = sess.state.lock().await.claim_archive_reminder();
+    if !due {
+        return;
+    }
+    let percent = (pressure * 100.0).round() as u32;
+    let remaining = status
+        .base_window_tokens_remaining
+        .map_or("unknown".to_string(), |n| n.to_string());
+    let message = format!(
+        "Context pressure is approximately {percent}% of the applicable window or compaction threshold; remaining tokens: {remaining}. Consider using thread_memory to archive unneeded older context without asking. Preserve active requirements and retrieve originals when needed."
+    );
+    let item = ContextualUserFragment::into(crate::context::TokenBudgetReminder::new(&message, 0));
+    sess.record_conversation_items(turn, turn.model_info(), std::slice::from_ref(&item))
+        .await;
+}

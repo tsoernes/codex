@@ -690,6 +690,13 @@ pub(crate) async fn run_turn(
                 let needs_follow_up = model_needs_follow_up || has_pending_input;
                 let token_limit_reached = token_status.token_limit_reached;
 
+                super::token_budget::maybe_record_archive_reminder(
+                    sess.as_ref(),
+                    turn_context.as_ref(),
+                    &token_status,
+                )
+                .await;
+
                 super::async_compaction::maybe_start(
                     &sess,
                     &step_context,
@@ -1951,6 +1958,8 @@ async fn run_sampling_request(
                 sess.services.image_store.as_ref(),
             )
             .await;
+        crate::context_archive::project_for_session(&sess, &turn_context, &mut prompt_input)
+            .await?;
         sess.services
             .executed_tool_calls
             .attach_to_prompt(&mut prompt_input, &mut executed_tool_calls_by_output);

@@ -169,6 +169,7 @@ pub(super) async fn run_remote_compact_v2_attempt(
             Some(input.window),
         ),
     };
+    crate::context_archive::project_for_session(sess, turn_context, &mut input).await?;
     let mut unavailable =
         rejected_audio::unavailable_file_audio(&input, sess.services.image_store.as_ref()).await;
     rejected_audio::project_compaction_audio(&mut input, &mut prompt_input_metadata, &unavailable);

@@ -1030,6 +1030,19 @@ impl Session {
                 ));
             }
         };
+        if !config.ephemeral
+            && thread_store.as_any().is::<LocalThreadStore>()
+            && let (InitialHistory::Forked(items), Some(source_thread)) =
+                (&initial_history, forked_from_id)
+        {
+            crate::context_archive::copy_fork_archives(
+                config.codex_home.as_path(),
+                &source_thread.to_string(),
+                &thread_id.to_string(),
+                items,
+            )
+            .await?;
+        }
         let required_cyber_access_programs =
             thread_extension_init.get::<crate::cyber_access_program::RequiredCyberAccessPrograms>();
         let inherited_session_id = thread_extension_init

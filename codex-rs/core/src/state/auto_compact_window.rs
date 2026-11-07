@@ -45,6 +45,7 @@ pub(super) struct AutoCompactWindow {
     /// resume/recompute baselines when available.
     prefill_input_tokens: Option<AutoCompactWindowPrefill>,
     token_budget_reminder_delivered: bool,
+    archive_reminder_delivered: bool,
     auto_compact_fallback_delivered: bool,
 }
 
@@ -56,6 +57,7 @@ impl AutoCompactWindow {
             new_context_window_requested: false,
             prefill_input_tokens: None,
             token_budget_reminder_delivered: false,
+            archive_reminder_delivered: false,
             auto_compact_fallback_delivered: false,
         }
     }
@@ -82,12 +84,17 @@ impl AutoCompactWindow {
         self.ids.previous_window_id = Some(std::mem::replace(&mut self.ids.window_id, window_id));
         self.new_context_window_requested = false;
         self.token_budget_reminder_delivered = false;
+        self.archive_reminder_delivered = false;
         self.auto_compact_fallback_delivered = false;
         (self.window_number, self.ids.clone())
     }
 
     pub(super) fn claim_token_budget_reminder(&mut self) -> bool {
         !std::mem::replace(&mut self.token_budget_reminder_delivered, true)
+    }
+
+    pub(super) fn claim_archive_reminder(&mut self) -> bool {
+        !std::mem::replace(&mut self.archive_reminder_delivered, true)
     }
 
     pub(super) fn claim_auto_compact_fallback(&mut self) -> bool {
