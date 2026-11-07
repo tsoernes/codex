@@ -21950,6 +21950,62 @@
           "type": "object"
         },
         {
+          "description": "User-visible notice for a reversible archive of model-visible context.",
+          "properties": {
+            "estimatedPercentSaved": {
+              "format": "double",
+              "type": "number"
+            },
+            "estimatedTokensSaved": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "handle": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "lengthBytes": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "position": {
+              "format": "uint",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "sourceItemId": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "contextArchive"
+              ],
+              "title": "ContextArchiveThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "estimatedPercentSaved",
+            "estimatedTokensSaved",
+            "handle",
+            "id",
+            "lengthBytes",
+            "position",
+            "sourceItemId",
+            "summary",
+            "type"
+          ],
+          "title": "ContextArchiveThreadItem",
+          "type": "object"
+        },
+        {
           "anyOf": [
             {
               "properties": {

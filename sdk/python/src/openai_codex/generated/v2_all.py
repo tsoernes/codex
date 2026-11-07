@@ -5885,6 +5885,35 @@ class SleepThreadItem(BaseModel):
     type: Annotated[Literal["sleep"], Field(title="SleepThreadItemType")]
 
 
+class ContextArchiveThreadItem(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    completed_at_ms: Annotated[
+        int | None,
+        Field(
+            alias="completedAtMs",
+            description="Unix timestamp in milliseconds when the item completed, if recorded.",
+        ),
+    ] = None
+    estimated_percent_saved: Annotated[float, Field(alias="estimatedPercentSaved")]
+    estimated_tokens_saved: Annotated[int, Field(alias="estimatedTokensSaved", ge=0)]
+    handle: str
+    id: str
+    length_bytes: Annotated[int, Field(alias="lengthBytes", ge=0)]
+    position: Annotated[int, Field(ge=0)]
+    source_item_id: Annotated[str, Field(alias="sourceItemId")]
+    started_at_ms: Annotated[
+        int | None,
+        Field(
+            alias="startedAtMs",
+            description="Unix timestamp in milliseconds when the item started, if recorded.",
+        ),
+    ] = None
+    summary: str
+    type: Annotated[Literal["contextArchive"], Field(title="ContextArchiveThreadItemType")]
+
+
 class FileIdThreadItem(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -12517,6 +12546,7 @@ class ThreadItem(
         | WebSearchThreadItem
         | ImageViewThreadItem
         | SleepThreadItem
+        | ContextArchiveThreadItem
         | FileIdThreadItem
         | ResultThreadItem
         | EnteredReviewModeThreadItem
@@ -12540,6 +12570,7 @@ class ThreadItem(
         | WebSearchThreadItem
         | ImageViewThreadItem
         | SleepThreadItem
+        | ContextArchiveThreadItem
         | FileIdThreadItem
         | ResultThreadItem
         | EnteredReviewModeThreadItem
