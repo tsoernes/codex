@@ -164,6 +164,7 @@ members = [
     "test-binary-support",
     "thread-manager-sample",
     "thread-store",
+    "thread-context-archive",
     "uds",
     "codex-experimental-api-macros",
     "plugin",
@@ -261,6 +262,7 @@ codex-git-utils = { path = "git-utils" }
 codex-guardian-context = { path = "guardian-context" }
 codex-hooks = { path = "hooks" }
 codex-history = { path = "history" }
+codex-thread-context-archive = { path = "thread-context-archive" }
 codex-keyring-store = { path = "keyring-store" }
 codex-linux-sandbox = { path = "linux-sandbox" }
 codex-lmstudio = { path = "lmstudio" }

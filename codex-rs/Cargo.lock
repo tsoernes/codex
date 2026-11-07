@@ -5110,6 +5110,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-thread-context-archive"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "codex-thread-manager-sample"
 version = "0.0.0"
 dependencies = [

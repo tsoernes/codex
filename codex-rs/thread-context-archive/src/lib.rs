@@ -1,0 +1,218 @@
+//! Local, immutable, thread-scoped storage for model-context archives.
+//!
+//! This store never changes the transcript. Each entry is installed atomically
+//! before a caller is allowed to substitute a model-visible placeholder.
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+const STORE_DIRECTORY: &str = "thread-context-archives";
+const MAX_SUMMARY_BYTES: usize = 2048;
+
+/// The immutable provenance and content of one archived text span.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ArchiveRecord {
+    pub handle: String,
+    pub item_id: String,
+    pub role: String,
+    /// Original zero-based position when the archive was created.
+    pub position: usize,
+    pub content_index: usize,
+    /// UTF-8 byte offsets within the original text content item.
+    pub start_byte: usize,
+    pub end_byte: usize,
+    /// SHA-256 of the entire original text content item.
+    pub source_sha256: String,
+    pub summary: String,
+    pub text: String,
+    /// Estimates, not provider-reported token counts.
+    pub estimated_original_tokens: usize,
+    pub estimated_placeholder_tokens: usize,
+}
+
+impl ArchiveRecord {
+    pub fn saved_tokens(&self) -> usize {
+        self.estimated_original_tokens
+            .saturating_sub(self.estimated_placeholder_tokens)
+    }
+
+    pub fn saved_percent(&self) -> f64 {
+        if self.estimated_original_tokens == 0 {
+            return 0.0;
+        }
+        100.0 * self.saved_tokens() as f64 / self.estimated_original_tokens as f64
+    }
+
+    pub fn placeholder(&self) -> String {
+        format!(
+            "[Archived context: {}. Memory handle: {}. Use the archive read tool to retrieve the original text.]",
+            self.summary, self.handle
+        )
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        let valid = Uuid::parse_str(&self.handle).is_ok()
+            && !self.item_id.is_empty()
+            && matches!(self.role.as_str(), "user" | "assistant")
+            && self.start_byte < self.end_byte
+            && self.end_byte.checked_sub(self.start_byte) == Some(self.text.len())
+            && self.source_sha256.len() == 64
+            && self
+                .source_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+            && !self.summary.trim().is_empty()
+            && self.summary.len() <= MAX_SUMMARY_BYTES;
+        if !valid {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid archive record",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Return a stable digest for detecting changed or incorrectly matched content.
+pub fn text_sha256(text: &str) -> String {
+    let digest = Sha256::digest(text.as_bytes());
+    let mut result = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(result, "{byte:02x}");
+    }
+    result
+}
+
+/// Return the only allowed archive directory for a thread identifier.
+pub fn thread_directory(codex_home: &Path, thread_id: &str) -> io::Result<PathBuf> {
+    let id = Uuid::parse_str(thread_id)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid thread id"))?;
+    Ok(codex_home.join(STORE_DIRECTORY).join(id.to_string()))
+}
+
+/// A local archive store for exactly one thread.
+#[derive(Clone, Debug)]
+pub struct ArchiveStore {
+    directory: PathBuf,
+}
+
+impl ArchiveStore {
+    pub fn new(codex_home: &Path, thread_id: &str) -> io::Result<Self> {
+        Ok(Self {
+            directory: thread_directory(codex_home, thread_id)?,
+        })
+    }
+
+    /// Persist an immutable entry, refusing to overwrite an existing handle.
+    pub fn insert(&self, record: &ArchiveRecord) -> io::Result<()> {
+        record.validate()?;
+        create_private_dir(&self.directory)?;
+        let bytes = serde_json::to_vec(record).map_err(io::Error::other)?;
+        let destination = self.path_for_handle(&record.handle)?;
+        let temporary = self.directory.join(format!(".{}.tmp", Uuid::new_v4()));
+        let result = (|| {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(&temporary)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            // Linking, unlike rename, cannot overwrite an existing handle.
+            fs::hard_link(&temporary, &destination)?;
+            fs::remove_file(&temporary)?;
+            File::open(&self.directory)?.sync_all()?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
+    }
+
+    /// Read one complete entry. Unknown or invalid handles return an error.
+    pub fn read(&self, handle: &str) -> io::Result<ArchiveRecord> {
+        let bytes = fs::read(self.path_for_handle(handle)?)?;
+        let record: ArchiveRecord = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+        record.validate()?;
+        if record.handle != handle {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "archive handle mismatch",
+            ));
+        }
+        Ok(record)
+    }
+
+    /// List entries in their original conversation order, failing on corruption.
+    pub fn list(&self) -> io::Result<Vec<ArchiveRecord>> {
+        let entries = match fs::read_dir(&self.directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let mut records = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(handle) = name.strip_suffix(".json") else {
+                continue;
+            };
+            records.push(self.read(handle)?);
+        }
+        records.sort_by(|a, b| {
+            (a.position, a.content_index, a.start_byte, &a.handle).cmp(&(
+                b.position,
+                b.content_index,
+                b.start_byte,
+                &b.handle,
+            ))
+        });
+        Ok(records)
+    }
+
+    /// Delete all entries belonging to this thread. Missing stores are harmless.
+    pub fn delete(&self) -> io::Result<()> {
+        match fs::remove_dir_all(&self.directory) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
+
+    fn path_for_handle(&self, handle: &str) -> io::Result<PathBuf> {
+        let id = Uuid::parse_str(handle)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid archive handle"))?;
+        if id.to_string() != handle {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "noncanonical archive handle",
+            ));
+        }
+        Ok(self.directory.join(format!("{handle}.json")))
+    }
+}
+
+fn create_private_dir(path: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
