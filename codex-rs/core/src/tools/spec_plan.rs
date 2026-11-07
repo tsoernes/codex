@@ -1349,7 +1349,9 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
     let environment_mode = tool_environment_mode(context.environments);
 
     if context.thread_archive_available {
-        registry.add(ThreadMemoryHandler);
+        // A nested code-mode call can impose an unknown output truncation limit.
+        // Keep this tool direct so a full read is never silently cut down there.
+        registry.add_with_exposure(ThreadMemoryHandler, ToolExposure::DirectModelOnly);
     }
 
     if turn_context.config.update_plan_enabled {

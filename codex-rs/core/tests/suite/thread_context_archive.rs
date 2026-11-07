@@ -119,8 +119,9 @@ async fn archive_changes_model_input_without_destroying_transcript() -> Result<(
     let resumed_input = serde_json::to_string(&read_responses.requests()[0].input())?;
     assert!(resumed_input.contains("Archived context"));
     assert!(!resumed_input.contains(&original), "resume must preserve the projected model context");
-    let output = read_responses.requests().iter()
-        .find_map(|request| request.function_call_output_content_and_success("read-call").and_then(|(text, _)| text))
+    let output = read_responses.requests()[1]
+        .function_call_output_content_and_success("read-call")
+        .and_then(|(text, _)| text)
         .expect("read output");
     assert!(
         output.contains(&original),
