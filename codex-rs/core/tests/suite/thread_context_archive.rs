@@ -1,5 +1,6 @@
 use anyhow::Result;
 use codex_features::Feature;
+use codex_protocol::protocol::{EventMsg, Op};
 use codex_thread_context_archive::ArchiveStore;
 use core_test_support::responses::{
     ev_assistant_message, ev_completed, ev_function_call, ev_response_created, mount_sse_sequence,
@@ -7,6 +8,7 @@ use core_test_support::responses::{
 };
 use core_test_support::skip_if_no_network;
 use core_test_support::test_codex::test_codex;
+use core_test_support::wait_for_event;
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -40,6 +42,8 @@ async fn archive_changes_model_input_without_destroying_transcript() -> Result<(
     .await;
     let test = test_codex()
         .with_config(|config| {
+            config.model_provider.name = "Archive test provider".to_string();
+            config.compact_prompt = Some("Summarize the conversation".to_string());
             config
                 .features
                 .enable(Feature::ThreadContextArchive)
@@ -80,52 +84,132 @@ async fn archive_changes_model_input_without_destroying_transcript() -> Result<(
         "archive notice should be recorded"
     );
     let rollout_path = test.codex.rollout_path().expect("rollout path");
-    let fork = test.thread_manager.fork_legacy_thread(
-        codex_core::ForkSnapshot::Interrupted,
-        codex_core::StartThreadOptions::new(test.config.clone()),
-        rollout_path.clone(),
-    ).await?;
+    let fork = test
+        .thread_manager
+        .fork_legacy_thread(
+            codex_core::ForkSnapshot::Interrupted,
+            codex_core::StartThreadOptions::new(test.config.clone()),
+            rollout_path.clone(),
+        )
+        .await?;
     let fork_store = ArchiveStore::new(test.codex_home_path(), &fork.thread_id.to_string())?;
     assert_eq!(fork_store.read(&entries[0].handle)?.text, original);
-    let earlier_fork = test.thread_manager.fork_legacy_thread(
-        codex_core::ForkSnapshot::TruncateBeforeNthUserMessage(1),
-        codex_core::StartThreadOptions::new(test.config.clone()),
-        rollout_path,
-    ).await?;
-    let earlier_store = ArchiveStore::new(test.codex_home_path(), &earlier_fork.thread_id.to_string())?;
-    assert!(earlier_store.list()?.is_empty(), "a fork must not inherit archives created after its boundary");
+    let earlier_fork = test
+        .thread_manager
+        .fork_legacy_thread(
+            codex_core::ForkSnapshot::TruncateBeforeNthUserMessage(1),
+            codex_core::StartThreadOptions::new(test.config.clone()),
+            rollout_path,
+        )
+        .await?;
+    let earlier_store =
+        ArchiveStore::new(test.codex_home_path(), &earlier_fork.thread_id.to_string())?;
+    assert!(
+        earlier_store.list()?.is_empty(),
+        "a fork must not inherit archives created after its boundary"
+    );
     let read_args = json!({"action": "read", "handle": entries[0].handle}).to_string();
     let read_responses = mount_sse_sequence(
         &server,
         vec![
             sse(vec![
                 ev_response_created("r4"),
-                ev_function_call("read-call", "thread_memory", &read_args),
+                ev_function_call(
+                    "list-call",
+                    "thread_memory",
+                    &json!({"action": "list"}).to_string(),
+                ),
                 ev_completed("r4"),
             ]),
             sse(vec![
                 ev_response_created("r5"),
-                ev_assistant_message("msg_read_done", "retrieved"),
+                ev_function_call("read-call", "thread_memory", &read_args),
                 ev_completed("r5"),
+            ]),
+            sse(vec![
+                ev_response_created("r6"),
+                ev_assistant_message("msg_read_done", "retrieved"),
+                ev_completed("r6"),
             ]),
         ],
     )
     .await;
     let mut resume_builder = test_codex().with_config(|config| {
-        config.features.enable(Feature::ThreadContextArchive).expect("enable archive");
+        config.model_provider.name = "Archive test provider".to_string();
+        config.compact_prompt = Some("Summarize the conversation".to_string());
+        config
+            .features
+            .enable(Feature::ThreadContextArchive)
+            .expect("enable archive");
     });
     let resumed = resume_builder.restart(&server, &test).await?;
     resumed.submit_turn("Read the memory").await?;
     let resumed_input = serde_json::to_string(&read_responses.requests()[0].input())?;
     assert!(resumed_input.contains("Archived context"));
-    assert!(!resumed_input.contains(&original), "resume must preserve the projected model context");
-    let output = read_responses.requests()[1]
+    assert!(
+        !resumed_input.contains(&original),
+        "resume must preserve the projected model context"
+    );
+    let list_text = read_responses.requests()[1]
+        .function_call_output_content_and_success("list-call")
+        .and_then(|(text, _)| text)
+        .expect("list output");
+    let listed: serde_json::Value = serde_json::from_str(&list_text)?;
+    assert_eq!(listed["memories"][0]["handle"], entries[0].handle);
+    assert!(listed["active_estimated_tokens_saved"].as_u64().unwrap() > 0);
+    let output = read_responses.requests()[2]
         .function_call_output_content_and_success("read-call")
         .and_then(|(text, _)| text)
         .expect("read output");
     assert!(
         output.contains(&original),
         "the default read must return the entire archived text"
+    );
+    let compact_responses = mount_sse_sequence(
+        &server,
+        vec![
+            sse(vec![
+                ev_response_created("r7"),
+                ev_assistant_message("compact_summary", "Compact summary"),
+                ev_completed("r7"),
+            ]),
+            sse(vec![
+                ev_response_created("r8"),
+                ev_function_call(
+                    "post-compact-list",
+                    "thread_memory",
+                    &json!({"action": "list"}).to_string(),
+                ),
+                ev_completed("r8"),
+            ]),
+            sse(vec![
+                ev_response_created("r9"),
+                ev_assistant_message("after_compact", "done"),
+                ev_completed("r9"),
+            ]),
+        ],
+    )
+    .await;
+    resumed.codex.submit(Op::Compact).await?;
+    wait_for_event(&resumed.codex, |event| {
+        matches!(event, EventMsg::TurnComplete(_))
+    })
+    .await;
+    let compact_input = serde_json::to_string(&compact_responses.requests()[0].input())?;
+    assert!(
+        compact_input.contains("Archived context"),
+        "compaction must use the archived projection"
+    );
+    resumed
+        .submit_turn("List the memories after compaction")
+        .await?;
+    let post_compact_list = compact_responses.requests()[2]
+        .function_call_output_content_and_success("post-compact-list")
+        .and_then(|(text, _)| text)
+        .expect("post-compaction list");
+    assert!(
+        post_compact_list.contains(&entries[0].handle),
+        "archived memory must survive compaction"
     );
     Ok(())
 }
