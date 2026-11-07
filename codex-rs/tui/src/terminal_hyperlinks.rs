@@ -98,6 +98,34 @@ impl TrustedWorkspaceFile {
 }
 
 impl TerminalHyperlink {
+    /// Link only a validated archive owned by this local thread. Never trust a
+    /// path supplied by a model or a replayed event.
+    pub(crate) fn thread_memory_file(
+        columns: Range<usize>,
+        codex_home: &Path,
+        thread_id: &str,
+        handle: &str,
+    ) -> Option<Self> {
+        let home = codex_home.canonicalize().ok()?;
+        let expected_dir = codex_thread_context_archive::thread_directory(&home, thread_id).ok()?;
+        if expected_dir.canonicalize().ok()? != expected_dir {
+            return None;
+        }
+        let store = codex_thread_context_archive::ArchiveStore::new(&home, thread_id).ok()?;
+        let path = store.record_path(handle).ok()?;
+        let metadata = path.symlink_metadata().ok()?;
+        if !metadata.file_type().is_file() || path.canonicalize().ok()? != path {
+            return None;
+        }
+        store.read(handle).ok()?;
+        let url = Url::from_file_path(path).ok()?;
+        Some(Self {
+            columns,
+            destination: url.into(),
+            destination_kind: DestinationKind::TrustedFile,
+        })
+    }
+
     pub(crate) fn web(columns: Range<usize>, destination: String) -> Self {
         Self {
             columns,

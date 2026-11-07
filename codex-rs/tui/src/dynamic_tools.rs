@@ -1024,6 +1024,10 @@ async fn execute_inner(
                                         "id": item.id, "turnId": turn.id, "type": "sleep",
                                         "name": "sleep", "status": null
                                     })),
+                                    ThreadItemPayload::ContextArchive(item) => Some(json!({
+                                        "id": item.id, "turnId": turn.id, "type": "contextArchive",
+                                        "name": "thread_memory", "status": "completed"
+                                    })),
                                     ThreadItemPayload::WebSearch(item) => Some(json!({
                                         "id": item.id, "turnId": turn.id, "type": "webSearch",
                                         "name": "webSearch", "status": null
@@ -1551,6 +1555,12 @@ fn turn_summary(turn: &Turn, include_outputs: bool, output_chars: usize) -> Valu
             }),
             ThreadItemPayload::Sleep(item) => json!({
                 "type": "sleep", "id": item.id, "durationMs": item.duration_ms
+            }),
+            ThreadItemPayload::ContextArchive(item) => json!({
+                "type": "contextArchive", "id": item.id, "sourceItemId": item.source_item_id,
+                "handle": item.handle, "summary": item.summary,
+                "estimatedTokensSaved": item.estimated_tokens_saved,
+                "estimatedPercentSaved": item.estimated_percent_saved
             }),
             ThreadItemPayload::ImageGeneration(item) => {
                 let mut image = json!({

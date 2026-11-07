@@ -205,6 +205,15 @@ pub(crate) fn thread_items_to_transcript_cells(
                     }
                 }
             }
+            ThreadItemPayload::ContextArchive(item) => {
+                PendingActivity::flush(&mut pending, &mut cells);
+                let id = thread_id.map(|id| id.to_string());
+                cells.push(Arc::new(crate::history_cell::new_context_archive_event(
+                    &item,
+                    config.map(|config| config.codex_home.as_path()),
+                    id.as_deref(),
+                )));
+            }
             item => {
                 let projected = item_to_cells(
                     item,

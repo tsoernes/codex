@@ -5238,6 +5238,7 @@ dependencies = [
  "codex-shell-command",
  "codex-state",
  "codex-terminal-detection",
+ "codex-thread-context-archive",
  "codex-uds",
  "codex-utils-absolute-path",
  "codex-utils-approval-presets",

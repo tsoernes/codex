@@ -459,6 +459,15 @@ impl ChatWidget {
             item @ ThreadItemPayload::SubAgentActivity { .. } => self.on_sub_agent_activity(item),
             item @ ThreadItemPayload::DynamicToolCall { .. } => self.on_dynamic_tool_item(item),
             ThreadItemPayload::Sleep(_) => {}
+            ThreadItemPayload::ContextArchive(item) => {
+                let thread_id = self.thread_id().map(|id| id.to_string());
+                let cell = history_cell::new_context_archive_event(
+                    &item,
+                    Some(self.local_settings.codex_home.as_path()),
+                    thread_id.as_deref(),
+                );
+                self.add_to_history(cell);
+            }
         }
 
         if matches!(replay_kind, Some(ReplayKind::ThreadSnapshot)) && turn_id.is_empty() {

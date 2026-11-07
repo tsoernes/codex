@@ -79,3 +79,41 @@ fn source_wrapping_clips_a_cursor_sentinel_at_the_input_boundary() {
 
     assert!(lines_with_sources_eq(&actual, &[expected]));
 }
+
+#[test]
+fn archive_link_is_scoped_to_existing_validated_thread_record() -> std::io::Result<()> {
+    use codex_thread_context_archive::{ArchiveRecord, ArchiveStore, text_sha256};
+    let home = tempfile::tempdir()?;
+    let thread_id = uuid::Uuid::new_v4().to_string();
+    let handle = uuid::Uuid::new_v4().to_string();
+    let text = "saved text";
+    let entry = ArchiveRecord {
+        handle: handle.clone(),
+        item_id: "msg_1".into(),
+        role: "user".into(),
+        position: 0,
+        content_index: 0,
+        start_byte: 0,
+        end_byte: text.len(),
+        source_sha256: text_sha256(text),
+        text_sha256: text_sha256(text),
+        summary: "test".into(),
+        text: text.into(),
+        estimated_original_tokens: 10,
+        estimated_placeholder_tokens: 1,
+    };
+    let store = ArchiveStore::new(home.path(), &thread_id)?;
+    store.insert(&entry)?;
+    let link = TerminalHyperlink::thread_memory_file(2..10, home.path(), &thread_id, &handle)
+        .expect("validated local archive link");
+    assert!(link.terminal_destination().unwrap().starts_with("file://"));
+    assert!(TerminalHyperlink::thread_memory_file(2..10, home.path(), "../bad", &handle).is_none());
+    assert!(
+        TerminalHyperlink::thread_memory_file(2..10, home.path(), &thread_id, "../bad").is_none()
+    );
+    store.delete()?;
+    assert!(
+        TerminalHyperlink::thread_memory_file(2..10, home.path(), &thread_id, &handle).is_none()
+    );
+    Ok(())
+}

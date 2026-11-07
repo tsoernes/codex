@@ -15,6 +15,7 @@ use crate::protocol::item_builders::convert_patch_changes;
 use crate::protocol::item_builders::review_output_text;
 use codex_experimental_api_macros::ExperimentalApi;
 use codex_extension_items::ExtensionItem;
+pub use codex_extension_items::context_archive::ContextArchiveItem;
 pub use codex_extension_items::image_generation::GeneratedImageRef;
 pub use codex_extension_items::image_generation::ImageGenerationFailure;
 pub use codex_extension_items::image_generation::ImageGenerationInputImage;
@@ -519,6 +520,7 @@ pub enum ThreadItemPayload {
         path: LegacyAppPathString,
     },
     Sleep(SleepItem),
+    ContextArchive(ContextArchiveItem),
     ImageGeneration(ImageGenerationItem),
     #[serde(rename_all = "camelCase")]
     #[ts(rename_all = "camelCase")]
@@ -579,6 +581,7 @@ impl ThreadItemPayload {
             | Self::ContextCompaction { id, .. } => id,
             Self::WebSearch(item) => &item.id,
             Self::Sleep(item) => &item.id,
+            Self::ContextArchive(item) => &item.id,
             Self::ImageGeneration(item) => &item.id,
         }
     }
@@ -1111,6 +1114,7 @@ impl From<CoreTurnItem> for ThreadItemPayload {
                 ExtensionItem::ImageGeneration(item) => Self::ImageGeneration(item),
                 ExtensionItem::Sleep(item) => Self::Sleep(item),
                 ExtensionItem::WebSearch(item) => Self::WebSearch(item),
+                ExtensionItem::ContextArchive(item) => Self::ContextArchive(item),
             },
             CoreTurnItem::ImageGeneration(image) => Self::ImageGeneration(ImageGenerationItem {
                 id: image.id,

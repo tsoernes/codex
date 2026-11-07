@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use ts_rs::TS;
 
+pub mod context_archive;
 pub mod image_generation;
 pub mod sleep;
 pub mod web_search;
@@ -42,6 +43,9 @@ pub enum ExtensionItem {
     #[serde(rename = "web.search")]
     #[ts(rename = "web.search")]
     WebSearch(web_search::WebSearchItem),
+    #[serde(rename = "context.archive")]
+    #[ts(rename = "context.archive")]
+    ContextArchive(context_archive::ContextArchiveItem),
 }
 
 impl ExtensionItem {
@@ -52,6 +56,7 @@ impl ExtensionItem {
             Self::ImageGeneration(item) => &item.id,
             Self::Sleep(item) => &item.id,
             Self::WebSearch(item) => &item.id,
+            Self::ContextArchive(item) => &item.id,
         }
     }
 }

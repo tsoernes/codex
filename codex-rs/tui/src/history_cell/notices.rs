@@ -341,6 +341,44 @@ pub(crate) fn new_info_event(message: String, hint: Option<String>) -> PlainHist
     PlainHistoryCell { lines }
 }
 
+/// Keep the original transcript visible while explaining the model-context substitution.
+pub(crate) fn new_context_archive_event(
+    item: &codex_app_server_protocol::ContextArchiveItem,
+    codex_home: Option<&std::path::Path>,
+    thread_id: Option<&str>,
+) -> WebHyperlinkHistoryCell {
+    use crate::terminal_hyperlinks::{HyperlinkLine, TerminalHyperlink};
+    let title = HyperlinkLine::new(
+        vec![
+            "• ".dim(),
+            format!("Context archived: {}", item.summary).into(),
+        ]
+        .into(),
+    );
+    let source = HyperlinkLine::new(Line::from(format!(
+        "  Model history position {} · item {}", item.position, item.source_item_id
+    ).dark_gray()));
+    let details = HyperlinkLine::new(Line::from(
+        format!(
+            "  Memory {} · ~{} tokens saved ({:.1}% of span)",
+            item.handle,
+            item.estimated_tokens_saved,
+            item.estimated_percent_saved
+        )
+        .dark_gray(),
+    ));
+    let mut more = HyperlinkLine::new(Line::from("  See more (open local archive)"));
+    let link = codex_home.zip(thread_id).and_then(|(home, id)| {
+        TerminalHyperlink::thread_memory_file(2..10, home, id, &item.handle)
+    });
+    if let Some(link) = link {
+        more.hyperlinks.push(link);
+    } else {
+        more = HyperlinkLine::new(Line::from("  See original in transcript"));
+    }
+    WebHyperlinkHistoryCell::new_hyperlink_lines(vec![title, source, details, more])
+}
+
 pub(crate) fn new_error_event(message: String) -> PlainHistoryCell {
     // Use a hair space (U+200A) to create a subtle, near-invisible separation
     // before the text. VS16 is intentionally omitted to keep spacing tighter

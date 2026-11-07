@@ -57,6 +57,11 @@ pub(super) fn cells(item: ThreadItemPayload, cwd: &AbsolutePathBuf) -> Transcrip
                 item.action.unwrap_or(WebSearchAction::Other),
             )))
         }
+        ThreadItemPayload::ContextArchive(item) => {
+            cells.push(Arc::new(history_cell::new_context_archive_event(
+                &item, None, None,
+            )));
+        }
         ThreadItemPayload::ImageView { id, path } => {
             cells.push(Arc::new(history_cell::new_view_image_tool_call(id, path)))
         }
