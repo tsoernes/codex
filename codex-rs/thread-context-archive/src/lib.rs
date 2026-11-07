@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 const STORE_DIRECTORY: &str = "thread-context-archives";
-const MAX_SUMMARY_BYTES: usize = 2048;
+const MAX_SUMMARY_BYTES: usize = 512;
 
 /// The immutable provenance and content of one archived text span.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -27,6 +27,8 @@ pub struct ArchiveRecord {
     pub end_byte: usize,
     /// SHA-256 of the entire original text content item.
     pub source_sha256: String,
+    /// SHA-256 of the archived text, checked when loading from disk.
+    pub text_sha256: String,
     pub summary: String,
     pub text: String,
     /// Estimates, not provider-reported token counts.
@@ -65,7 +67,12 @@ impl ArchiveRecord {
                 .source_sha256
                 .bytes()
                 .all(|byte| byte.is_ascii_hexdigit())
+            && self.text_sha256 == text_sha256(&self.text)
             && !self.summary.trim().is_empty()
+            && self
+                .summary
+                .chars()
+                .all(|character| !character.is_control())
             && self.summary.len() <= MAX_SUMMARY_BYTES;
         if !valid {
             return Err(io::Error::new(
@@ -173,7 +180,14 @@ impl ArchiveStore {
     /// Persist an immutable entry, refusing to overwrite an existing handle.
     pub fn insert(&self, record: &ArchiveRecord) -> io::Result<()> {
         record.validate()?;
+        let parent = self
+            .directory
+            .parent()
+            .ok_or_else(|| io::Error::other("archive directory has no parent"))?;
+        create_private_dir(parent)?;
+        verify_private_dir(parent)?;
         create_private_dir(&self.directory)?;
+        verify_private_dir(&self.directory)?;
         let bytes = serde_json::to_vec(record).map_err(io::Error::other)?;
         let destination = self.path_for_handle(&record.handle)?;
         let temporary = self.directory.join(format!(".{}.tmp", Uuid::new_v4()));
@@ -202,7 +216,15 @@ impl ArchiveStore {
 
     /// Read one complete entry. Unknown or invalid handles return an error.
     pub fn read(&self, handle: &str) -> io::Result<ArchiveRecord> {
-        let bytes = fs::read(self.path_for_handle(handle)?)?;
+        self.verify_existing_dirs()?;
+        let path = self.path_for_handle(handle)?;
+        if !fs::symlink_metadata(&path)?.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "archive record is not a regular file",
+            ));
+        }
+        let bytes = fs::read(path)?;
         let record: ArchiveRecord = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
         record.validate()?;
         if record.handle != handle {
@@ -216,6 +238,11 @@ impl ArchiveStore {
 
     /// List entries in their original conversation order, failing on corruption.
     pub fn list(&self) -> io::Result<Vec<ArchiveRecord>> {
+        match self.verify_existing_dirs() {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        }
         let entries = match fs::read_dir(&self.directory) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -244,10 +271,29 @@ impl ArchiveStore {
 
     /// Delete all entries belonging to this thread. Missing stores are harmless.
     pub fn delete(&self) -> io::Result<()> {
+        match self.verify_existing_dirs() {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        }
         match fs::remove_dir_all(&self.directory) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             result => result,
         }
+    }
+
+    /// Return the validated local record path for trusted client-side display.
+    pub fn record_path(&self, handle: &str) -> io::Result<PathBuf> {
+        self.path_for_handle(handle)
+    }
+
+    fn verify_existing_dirs(&self) -> io::Result<()> {
+        let parent = self
+            .directory
+            .parent()
+            .ok_or_else(|| io::Error::other("archive directory has no parent"))?;
+        verify_private_dir(parent)?;
+        verify_private_dir(&self.directory)
     }
 
     fn path_for_handle(&self, handle: &str) -> io::Result<PathBuf> {
@@ -272,6 +318,27 @@ fn create_private_dir(path: &Path) -> io::Result<()> {
         builder.mode(0o700);
     }
     builder.create(path)?;
+    Ok(())
+}
+
+fn verify_private_dir(path: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.file_type().is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "archive directory is not a real directory",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "archive directory is accessible to other users",
+            ));
+        }
+    }
     Ok(())
 }
 

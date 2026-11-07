@@ -10,6 +10,7 @@ fn record(position: usize, text: &str) -> ArchiveRecord {
         start_byte: 0,
         end_byte: text.len(),
         source_sha256: text_sha256(text),
+        text_sha256: text_sha256(text),
         summary: "previous message".to_string(),
         text: text.to_string(),
         estimated_original_tokens: 100,
@@ -151,5 +152,44 @@ fn projection_rejects_overlaps_and_invalid_utf8_boundaries() {
     first.start_byte = 1;
     first.end_byte = 3;
     first.text = "xx".into();
+    first.text_sha256 = text_sha256(&first.text);
     assert!(project_text(source, "message", "user", 0, &[first]).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_unsafe_directory_permissions_and_symlinks() -> io::Result<()> {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let home = tempfile::tempdir()?;
+    let thread = Uuid::new_v4().to_string();
+    let store = ArchiveStore::new(home.path(), &thread)?;
+    let parent = home.path().join(STORE_DIRECTORY);
+    fs::create_dir(&parent)?;
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755))?;
+    assert!(store.insert(&record(0, "private")).is_err());
+    assert!(store.list().is_err());
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o700))?;
+    let elsewhere = tempfile::tempdir()?;
+    symlink(elsewhere.path(), &store.directory)?;
+    assert!(store.insert(&record(0, "private")).is_err());
+    assert!(store.list().is_err());
+    assert!(store.delete().is_err());
+    assert!(elsewhere.path().exists());
+    Ok(())
+}
+
+#[test]
+fn detects_changed_archived_text() -> io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let store = ArchiveStore::new(home.path(), &Uuid::new_v4().to_string())?;
+    let entry = record(0, "hello");
+    store.insert(&entry)?;
+    let mut altered = entry.clone();
+    altered.text = "world".into();
+    fs::write(
+        store.record_path(&entry.handle)?,
+        serde_json::to_vec(&altered)?,
+    )?;
+    assert!(store.read(&entry.handle).is_err());
+    Ok(())
 }
