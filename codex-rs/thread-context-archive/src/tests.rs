@@ -101,3 +101,55 @@ fn new_files_and_directories_are_private() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn projection_restores_other_text_and_counts_estimated_savings() -> io::Result<()> {
+    let source = "before æøå middle after";
+    let mut entry = record(0, "æøå");
+    entry.item_id = "message".into();
+    entry.start_byte = source.find("æøå").unwrap();
+    entry.end_byte = entry.start_byte + entry.text.len();
+    entry.source_sha256 = text_sha256(source);
+    let mut second = record(0, "after");
+    second.item_id = entry.item_id.clone();
+    second.start_byte = source.find("after").unwrap();
+    second.end_byte = second.start_byte + second.text.len();
+    second.source_sha256 = text_sha256(source);
+    let (projected, savings) = project_text(
+        source,
+        "message",
+        "user",
+        0,
+        &[entry.clone(), second.clone()],
+    )?;
+    assert_eq!(
+        projected,
+        format!(
+            "before {} middle {}",
+            entry.placeholder(),
+            second.placeholder()
+        )
+    );
+    assert_eq!(savings.saved_tokens(), 160);
+    assert_eq!(savings.spans, 2);
+    assert_eq!(
+        project_text("changed", "message", "user", 0, &[entry])?.0,
+        "changed"
+    );
+    Ok(())
+}
+
+#[test]
+fn projection_rejects_overlaps_and_invalid_utf8_boundaries() {
+    let source = "æøå";
+    let mut first = record(0, "æø");
+    first.item_id = "message".into();
+    first.source_sha256 = text_sha256(source);
+    let mut overlap = first.clone();
+    overlap.handle = Uuid::new_v4().to_string();
+    assert!(project_text(source, "message", "user", 0, &[first.clone(), overlap]).is_err());
+    first.start_byte = 1;
+    first.end_byte = 3;
+    first.text = "xx".into();
+    assert!(project_text(source, "message", "user", 0, &[first]).is_err());
+}

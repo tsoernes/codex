@@ -88,6 +88,68 @@ pub fn text_sha256(text: &str) -> String {
     result
 }
 
+/// Estimated savings from replacing archived spans in one source text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProjectionSavings {
+    pub original_tokens: usize,
+    pub placeholder_tokens: usize,
+    pub spans: usize,
+}
+
+impl ProjectionSavings {
+    pub fn saved_tokens(&self) -> usize {
+        self.original_tokens.saturating_sub(self.placeholder_tokens)
+    }
+}
+
+/// Project matching immutable records onto text without modifying the original.
+/// Stale records are ignored; malformed or overlapping matching records fail closed.
+pub fn project_text(
+    source: &str,
+    item_id: &str,
+    role: &str,
+    content_index: usize,
+    records: &[ArchiveRecord],
+) -> io::Result<(String, ProjectionSavings)> {
+    let hash = text_sha256(source);
+    let mut matching: Vec<_> = records
+        .iter()
+        .filter(|record| {
+            record.item_id == item_id
+                && record.role == role
+                && record.content_index == content_index
+                && record.source_sha256 == hash
+        })
+        .collect();
+    matching.sort_by_key(|record| record.start_byte);
+    let mut end = 0;
+    let mut savings = ProjectionSavings::default();
+    for record in &matching {
+        record.validate()?;
+        if record.start_byte < end
+            || source.get(record.start_byte..record.end_byte) != Some(record.text.as_str())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid or overlapping archive spans",
+            ));
+        }
+        end = record.end_byte;
+        savings.original_tokens = savings
+            .original_tokens
+            .saturating_add(record.estimated_original_tokens);
+        savings.placeholder_tokens = savings
+            .placeholder_tokens
+            .saturating_add(record.estimated_placeholder_tokens);
+        savings.spans = savings.spans.saturating_add(1);
+    }
+    let mut projected = source.to_string();
+    for record in matching.into_iter().rev() {
+        projected.replace_range(record.start_byte..record.end_byte, &record.placeholder());
+    }
+    Ok((projected, savings))
+}
+
 /// Return the only allowed archive directory for a thread identifier.
 pub fn thread_directory(codex_home: &Path, thread_id: &str) -> io::Result<PathBuf> {
     let id = Uuid::parse_str(thread_id)
