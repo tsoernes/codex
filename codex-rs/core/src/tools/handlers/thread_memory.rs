@@ -357,12 +357,6 @@ async fn read(
         .await
         .map_err(error)?
         .map_err(error)?;
-    let start = args.start_byte.unwrap_or(0);
-    let end = args.end_byte.unwrap_or(entry.text.len());
-    let text = entry
-        .text
-        .get(start..end)
-        .ok_or_else(|| error("Invalid UTF-8 byte range."))?;
     let status = crate::session::context_window::context_window_token_status(
         &invocation.session,
         &invocation.turn,
@@ -374,6 +368,20 @@ async fn read(
     let bound = remaining.map_or(MAX_RESULT_TOKENS, |n| {
         n.saturating_sub(1000).min(MAX_RESULT_TOKENS)
     });
+    bounded_read(&entry, args, bound)
+}
+
+fn bounded_read(
+    entry: &ArchiveRecord,
+    args: &Arguments,
+    bound: usize,
+) -> Result<Value, FunctionCallError> {
+    let start = args.start_byte.unwrap_or(0);
+    let end = args.end_byte.unwrap_or(entry.text.len());
+    let text = entry
+        .text
+        .get(start..end)
+        .ok_or_else(|| error("Invalid UTF-8 byte range."))?;
     let output = json!({"handle": entry.handle, "role": entry.role, "item_id": entry.item_id,
         "start_byte": start, "end_byte": end, "total_bytes": entry.text.len(), "text": text});
     let required = approx_token_count(&output.to_string());
@@ -385,3 +393,7 @@ async fn read(
     }
     Ok(output)
 }
+
+#[cfg(test)]
+#[path = "thread_memory_tests.rs"]
+mod tests;

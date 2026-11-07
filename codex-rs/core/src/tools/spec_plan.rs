@@ -345,7 +345,10 @@ pub(crate) fn build_core_tool_registry(
         wait_for_environment_tool_config,
         default_agent_type_description: &default_agent_type_description,
         wait_agent_timeouts: wait_agent_timeout_options(turn_context),
-        thread_archive_available: turn_context.config.features.enabled(Feature::ThreadContextArchive)
+        thread_archive_available: turn_context
+            .config
+            .features
+            .enabled(Feature::ThreadContextArchive)
             && !turn_context.config.ephemeral,
     };
     let mut registry = ToolRegistry::default();

@@ -3431,3 +3431,29 @@ async fn hosted_web_search_and_standalone_image_generation_follow_runtime_gates(
 
 #[path = "spec_plan_strict_third_party_tests.rs"]
 mod strict_third_party;
+
+#[tokio::test]
+async fn thread_memory_remains_direct_in_code_mode_only() {
+    let plan = probe(|turn| {
+        set_features(
+            turn,
+            &[
+                Feature::CodeMode,
+                Feature::CodeModeOnly,
+                Feature::ThreadContextArchive,
+            ],
+        );
+    })
+    .await;
+    plan.assert_visible_contains(&["thread_memory"]);
+    assert_eq!(
+        plan.exposure("thread_memory"),
+        ToolExposure::DirectModelOnly
+    );
+    assert!(
+        !plan
+            .code_mode_tool_names
+            .values()
+            .any(|name| name.name == "thread_memory")
+    );
+}

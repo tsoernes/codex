@@ -98,7 +98,10 @@ pub(crate) fn eligibility(items: &[ResponseItem]) -> Vec<bool> {
         .iter()
         .enumerate()
         .map(|(position, item)| {
-            if item.id().is_none_or(|id| id.is_empty() || ids.get(id.as_str()) != Some(&1)) {
+            if item
+                .id()
+                .is_none_or(|id| id.is_empty() || ids.get(id.as_str()) != Some(&1))
+            {
                 return false;
             }
             match item {
