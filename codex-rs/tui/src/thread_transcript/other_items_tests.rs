@@ -194,3 +194,30 @@ fn tool_and_notice_projection_uses_normal_transcript_presentation() {
     • Context compacted
     ");
 }
+
+#[test]
+fn archive_notice_preserves_summary_handle_and_transcript_fallback() {
+    let item = codex_app_server_protocol::ContextArchiveItem {
+        id: "notice".into(),
+        source_item_id: "msg_source".into(),
+        handle: "memory-1".into(),
+        summary: "older details".into(),
+        position: 2,
+        length_bytes: 1000,
+        estimated_tokens_saved: 200,
+        estimated_percent_saved: 80.0,
+    };
+    let cwd = test_path_buf("/workspace").abs();
+    let rendered = cells(ThreadItemPayload::ContextArchive(item), &cwd);
+    assert_eq!(rendered.len(), 1);
+    let lines = rendered[0]
+        .display_lines(120)
+        .into_iter()
+        .map(|line| line.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(lines.contains("Context archived: older details"));
+    assert!(lines.contains("memory-1"));
+    assert!(lines.contains("200 tokens saved"));
+    assert!(lines.contains("See original in transcript"));
+}

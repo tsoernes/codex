@@ -355,15 +355,17 @@ pub(crate) fn new_context_archive_event(
         ]
         .into(),
     );
-    let source = HyperlinkLine::new(Line::from(format!(
-        "  Model history position {} · item {}", item.position, item.source_item_id
-    ).dark_gray()));
+    let source = HyperlinkLine::new(Line::from(
+        format!(
+            "  Model history position {} · item {}",
+            item.position, item.source_item_id
+        )
+        .dark_gray(),
+    ));
     let details = HyperlinkLine::new(Line::from(
         format!(
-            "  Memory {} · ~{} tokens saved ({:.1}% of span)",
-            item.handle,
-            item.estimated_tokens_saved,
-            item.estimated_percent_saved
+            "  Memory {} · ~{} tokens saved (~{:.1}% of span)",
+            item.handle, item.estimated_tokens_saved, item.estimated_percent_saved
         )
         .dark_gray(),
     ));
