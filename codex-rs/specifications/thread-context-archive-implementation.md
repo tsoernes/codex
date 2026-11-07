@@ -1,0 +1,12 @@
+# Thread context archive: implementation and verification notes
+
+Status: work in progress; not installed. This document records implementation choices and observations, not additional user requirements.
+
+- Repository: /home/torstein.sornes/code/codex-thread-context-archive; branch feature/thread-context-archive, based on the fresh origin/main pull at aa9b9cc94e.
+- Feature flag: thread_context_archive (under development, disabled by default until explicitly enabled). Storage is local under CODEX_HOME/thread-context-archives/<thread-id>/<handle>.json; thread deletion removes its records. Ephemeral and non-local thread stores do not enable the tool.
+- Model-visible requests project validated UTF-8 message or completed tool-output spans without changing the original stored transcript. Archive notices include a validated local file link where the terminal supports it. A native thread_memory tool supports candidates, archive, list, and bounded read. Existing instructions, contextual fragments, and incomplete or duplicate tool pairs are protected.
+- Full read is the default, with an explicit size/budget error instead of silent truncation. Per-record and aggregate token savings are estimates of archived text versus placeholders, not provider-measured net savings; tool overhead and caching can change actual cost.
+- The system retains a 65-percent context-pressure reminder and copies only archive notices present at a fork boundary. Compaction request projections are applied to foreground and background paths; thread_memory list is available after compaction.
+- Verification on 2026-11-08: archive storage 10/10 tests passed; core archive projection 5/5 tests passed; local thread deletion 1/1 test passed; codex-core and codex-tui test-target cargo checks passed on prior worktree snapshots. End-to-end archive/read/resume/fork and TUI-link tests are running or queued and are not yet confirmed.
+- Installation has not occurred. The existing managed installation includes adaptive-routing changes; a separate integration merge is required so a new binary does not drop them. The daily updater last failed on a merge conflict and currently targets the old feature branch.
+- Disk pressure: this task created codex-rs/target. Do not remove it while builds use it; identify all active users before deleting only task-created build artifacts. Do not remove existing shared caches or rollback releases.
