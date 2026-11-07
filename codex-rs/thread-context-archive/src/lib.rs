@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -51,7 +51,7 @@ impl ArchiveRecord {
 
     pub fn placeholder(&self) -> String {
         format!(
-            "[Archived context: {}. Memory handle: {}. Use the archive read tool to retrieve the original text.]",
+            "[Archived context: {}. Memory handle: {}. Use thread_memory with action read to retrieve the original text.]",
             self.summary, self.handle
         )
     }
@@ -228,7 +228,8 @@ impl ArchiveStore {
         let bytes = serde_json::to_vec(record).map_err(io::Error::other)?;
         let destination = self.path_for_handle(&record.handle)?;
         let temporary = self.directory.join(format!(".{}.tmp", Uuid::new_v4()));
-        let result = (|| {
+        let mut linked = false;
+        let result: io::Result<()> = (|| {
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
             #[cfg(unix)]
@@ -241,14 +242,22 @@ impl ArchiveStore {
             file.sync_all()?;
             // Linking, unlike rename, cannot overwrite an existing handle.
             fs::hard_link(&temporary, &destination)?;
+            linked = true;
             fs::remove_file(&temporary)?;
-            File::open(&self.directory)?.sync_all()?;
+            #[cfg(unix)]
+            std::fs::File::open(&self.directory)?.sync_all()?;
             Ok(())
         })();
-        if result.is_err() {
+        if let Err(error) = result {
             let _ = fs::remove_file(&temporary);
+            if linked && let Err(cleanup) = fs::remove_file(&destination) {
+                return Err(io::Error::other(format!(
+                    "archive write failed: {error}; rollback failed: {cleanup}"
+                )));
+            }
+            return Err(error);
         }
-        result
+        Ok(())
     }
 
     /// Read one complete entry. Unknown or invalid handles return an error.

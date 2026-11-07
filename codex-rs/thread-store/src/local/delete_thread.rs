@@ -293,6 +293,17 @@ async fn delete_thread_after_reference_check(
             message: format!("failed to delete thread name index entries for {thread_id}: {err}"),
         })?;
 
+    // Keep archives if transcript deletion fails. A failed cleanup is reported
+    // and is retried even when a previous attempt already removed the rollout.
+    codex_thread_context_archive::ArchiveStore::new(
+        store.config.codex_home.as_path(),
+        &thread_id_str,
+    )
+    .and_then(|archive| archive.delete())
+    .map_err(|err| ThreadStoreError::Internal {
+        message: format!("failed to delete context archives for {thread_id}: {err}"),
+    })?;
+
     if !found_rollout_path {
         return Err(ThreadStoreError::ThreadNotFound { thread_id });
     }
@@ -362,6 +373,43 @@ mod tests {
     use crate::local::test_support::write_session_file;
     use crate::local::test_support::write_session_file_with;
     use crate::local::test_support::write_session_file_with_history_mode;
+
+    #[tokio::test]
+    async fn delete_thread_removes_only_its_context_archives() {
+        use codex_thread_context_archive::{ArchiveRecord, ArchiveStore, text_sha256};
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let uuid = Uuid::from_u128(300);
+        write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        let archive = ArchiveStore::new(home.path(), &uuid.to_string()).expect("archive store");
+        let other =
+            ArchiveStore::new(home.path(), &Uuid::new_v4().to_string()).expect("other store");
+        let text = "archive text";
+        let record = ArchiveRecord {
+            handle: Uuid::new_v4().to_string(),
+            item_id: "message-id".into(),
+            role: "user".into(),
+            position: 0,
+            content_index: 0,
+            start_byte: 0,
+            end_byte: text.len(),
+            source_sha256: text_sha256(text),
+            text_sha256: text_sha256(text),
+            summary: "test".into(),
+            text: text.into(),
+            estimated_original_tokens: 10,
+            estimated_placeholder_tokens: 1,
+        };
+        archive.insert(&record).expect("insert archive");
+        other.insert(&record).expect("insert other archive");
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+        store
+            .delete_thread(DeleteThreadParams { thread_id })
+            .await
+            .expect("delete thread");
+        assert!(archive.list().expect("list archive").is_empty());
+        assert_eq!(other.read(&record.handle).expect("other archive"), record);
+    }
 
     #[tokio::test]
     async fn delete_thread_removes_active_and_archived_rollouts() {

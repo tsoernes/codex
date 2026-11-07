@@ -5145,6 +5145,7 @@ dependencies = [
  "codex-protocol-test-support",
  "codex-rollout",
  "codex-state",
+ "codex-thread-context-archive",
  "codex-utils-absolute-path",
  "codex-utils-path",
  "codex-utils-path-uri",
