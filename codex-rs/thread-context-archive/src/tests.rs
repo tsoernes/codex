@@ -193,3 +193,34 @@ fn detects_changed_archived_text() -> io::Result<()> {
     assert!(store.read(&entry.handle).is_err());
     Ok(())
 }
+
+#[test]
+fn fork_copy_is_scoped_and_independent() -> io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let source = ArchiveStore::new(home.path(), &Uuid::new_v4().to_string())?;
+    let destination = ArchiveStore::new(home.path(), &Uuid::new_v4().to_string())?;
+    let included = record(0, "include");
+    let excluded = record(1, "exclude");
+    source.insert(&included)?;
+    source.insert(&excluded)?;
+    assert_eq!(
+        copy_selected(
+            &source,
+            &destination,
+            std::slice::from_ref(&included.handle)
+        )?,
+        1
+    );
+    assert_eq!(destination.list()?, vec![included.clone()]);
+    assert!(
+        copy_selected(
+            &source,
+            &destination,
+            std::slice::from_ref(&excluded.handle)
+        )
+        .is_err()
+    );
+    source.delete()?;
+    assert_eq!(destination.read(&included.handle)?, included);
+    Ok(())
+}

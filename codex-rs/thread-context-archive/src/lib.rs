@@ -59,7 +59,7 @@ impl ArchiveRecord {
     fn validate(&self) -> io::Result<()> {
         let valid = Uuid::parse_str(&self.handle).is_ok()
             && !self.item_id.is_empty()
-            && matches!(self.role.as_str(), "user" | "assistant")
+            && matches!(self.role.as_str(), "user" | "assistant" | "tool")
             && self.start_byte < self.end_byte
             && self.end_byte.checked_sub(self.start_byte) == Some(self.text.len())
             && self.source_sha256.len() == 64
@@ -168,6 +168,43 @@ pub fn thread_directory(codex_home: &Path, thread_id: &str) -> io::Result<PathBu
 #[derive(Clone, Debug)]
 pub struct ArchiveStore {
     directory: PathBuf,
+}
+
+/// Copy only archive handles explicitly present in a fork snapshot.
+/// A pre-existing destination is never modified. The source remains intact.
+pub fn copy_selected(
+    source: &ArchiveStore,
+    destination: &ArchiveStore,
+    handles: &[String],
+) -> io::Result<usize> {
+    if handles.is_empty() {
+        return Ok(0);
+    }
+    match fs::symlink_metadata(&destination.directory) {
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "fork archive destination already exists",
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let records = handles
+        .iter()
+        .map(|handle| source.read(handle))
+        .collect::<io::Result<Vec<_>>>()?;
+    for record in &records {
+        if let Err(error) = destination.insert(record) {
+            if let Err(cleanup) = destination.delete() {
+                return Err(io::Error::other(format!(
+                    "fork copy failed: {error}; cleanup failed: {cleanup}"
+                )));
+            }
+            return Err(error);
+        }
+    }
+    Ok(records.len())
 }
 
 impl ArchiveStore {
