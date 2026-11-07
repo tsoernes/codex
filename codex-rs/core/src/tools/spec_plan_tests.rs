@@ -3457,3 +3457,13 @@ async fn thread_memory_remains_direct_in_code_mode_only() {
             .any(|name| name.name == "thread_memory")
     );
 }
+
+#[tokio::test]
+async fn ephemeral_threads_do_not_offer_thread_memory() {
+    let plan = probe(|turn| {
+        set_feature(turn, Feature::ThreadContextArchive, /*enabled*/ true);
+        update_config(turn, |config| config.ephemeral = true);
+    })
+    .await;
+    plan.assert_visible_lacks(&["thread_memory"]);
+}
