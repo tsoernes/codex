@@ -4,11 +4,11 @@ Status: implementation requested; source-built installation and verification req
 
 ## Confirmed scope and requirements
 
-- Target the codex-upstream repository and the codex-feature remote (git@github.com:tsoernes/codex.git). The implementation branch and deployment details remain open.
+- Target the codex-upstream repository and the codex-feature remote (git@github.com:tsoernes/codex.git). Work is on new branch feature/thread-context-archive, based on a fresh pull of origin/main; the user requested installation and verification.
 - Reduce active model context by archiving whole messages or selected parts into memory storage, scoped per thread by default, and substituting a summary or description and a memory location or handle in the model-visible history.
 - History rewriting for the model-visible context is allowed. The on-screen conversation must never remove content because of archiving; instead add an archive indication, a see-more affordance, a summary or description, and a memory handle or location.
 - Codex should archive autonomously, without asking, when it considers a message or part no longer important for the thread going forward. User messages may also be archived.
-- Codex must be able to retrieve archived content by handle. The user says to restore everything by default and allow restoring full content; the exact meaning of restoration and whether partial retrieval is optional remain open.
+- Codex must be able to retrieve archived content by handle. Return full archived text as a tool result by default, reporting when it exceeds available bounds.
 - Provide a tool listing memories with their length, summary or description, position, and similar metadata.
 - Consider a native internal tool and system/tool guidance about when and how to archive and retrieve.
 - Consider informing the model of context-window usage, potentially as a percentage, to encourage archiving as context fills.
