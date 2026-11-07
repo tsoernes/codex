@@ -62,6 +62,10 @@ pub use codex_tools::ToolExposure;
 /// Implementers provide the shared `ToolExecutor` behavior plus optional
 /// core-owned metadata for hooks, telemetry, tool search, and argument diffs.
 pub(crate) trait CoreToolRuntime: ToolExecutor<ToolInvocation> {
+    /// Whether tool arguments may be included in diagnostic telemetry.
+    fn telemetry_input_allowed(&self) -> bool {
+        true
+    }
     /// The handler observes its cancellation token and must finish before dispatch is aborted.
     fn finishes_on_cancellation(&self) -> bool {
         false
@@ -806,7 +810,11 @@ impl ToolRegistry {
         }
         if !tool.matches_kind(&invocation.payload) {
             let message = format!("tool {tool_name} invoked with incompatible payload");
-            let log_payload = tool_log_payload(&invocation.payload, &invocation.source);
+            let log_payload = if tool.telemetry_input_allowed() {
+                tool_log_payload(&invocation.payload, &invocation.source)
+            } else {
+                "[redacted]".into()
+            };
             otel.tool_result_with_tags(
                 &tool_name,
                 &call_id_owned,
@@ -823,7 +831,11 @@ impl ToolRegistry {
         }
 
         let fail_before_execution = async |invocation: &ToolInvocation, err: FunctionCallError| {
-            let log_payload = tool_log_payload(&invocation.payload, &invocation.source);
+            let log_payload = if tool.telemetry_input_allowed() {
+                tool_log_payload(&invocation.payload, &invocation.source)
+            } else {
+                "[redacted]".into()
+            };
             otel.tool_result_with_tags(
                 &tool_name,
                 &call_id_owned,
@@ -922,7 +934,11 @@ impl ToolRegistry {
             tool_result_tags.push(("command_category", category));
         }
 
-        let log_payload = tool_log_payload(&invocation.payload, &invocation.source);
+        let log_payload = if tool.telemetry_input_allowed() {
+            tool_log_payload(&invocation.payload, &invocation.source)
+        } else {
+            "[redacted]".into()
+        };
 
         let result = otel
             .log_tool_result_with_tags(
