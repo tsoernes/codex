@@ -492,6 +492,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn batch_delete_preflights_every_archive_before_removing_threads() {
+        use codex_thread_context_archive::{ArchiveRecord, ArchiveStore, text_sha256};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let home = TempDir::new().expect("temp dir");
+        let cleanup_called = Arc::new(AtomicUsize::new(0));
+        let called = Arc::clone(&cleanup_called);
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None)
+            .with_thread_data_cleanup(move |_| {
+                called.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { Ok(()) })
+            });
+        let ids = [Uuid::from_u128(297), Uuid::from_u128(298)];
+        let paths =
+            ids.map(|id| write_session_file(home.path(), "2025-01-03T12-00-00", id).unwrap());
+        let archive = ArchiveStore::new(home.path(), &ids[1].to_string()).unwrap();
+        let text = "archive text";
+        let record = ArchiveRecord {
+            handle: Uuid::new_v4().to_string(),
+            item_id: "message-id".into(),
+            role: "user".into(),
+            position: 0,
+            content_index: 0,
+            start_byte: 0,
+            end_byte: text.len(),
+            source_sha256: text_sha256(text),
+            text_sha256: text_sha256(text),
+            summary: "test".into(),
+            text: text.into(),
+            estimated_original_tokens: 10,
+            estimated_placeholder_tokens: 1,
+        };
+        archive.insert(&record).unwrap();
+        let unrelated = archive
+            .record_path(&record.handle)
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("user-notes.txt");
+        std::fs::write(&unrelated, "keep me").unwrap();
+        let thread_ids = ids
+            .map(|id| ThreadId::from_string(&id.to_string()).unwrap())
+            .to_vec();
+        assert!(
+            store
+                .delete_threads(DeleteThreadsParams { thread_ids })
+                .await
+                .is_err()
+        );
+        assert!(paths.iter().all(|path| path.exists()));
+        assert_eq!(cleanup_called.load(Ordering::SeqCst), 0);
+        assert_eq!(archive.read(&record.handle).unwrap(), record);
+        assert_eq!(std::fs::read_to_string(unrelated).unwrap(), "keep me");
+    }
+
+    #[tokio::test]
     async fn delete_thread_removes_active_and_archived_rollouts() {
         let home = TempDir::new().expect("temp dir");
         let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
