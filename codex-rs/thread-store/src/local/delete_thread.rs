@@ -266,6 +266,18 @@ async fn delete_thread_after_reference_check(
             });
         }
     }
+    let archive = codex_thread_context_archive::ArchiveStore::new(
+        store.config.codex_home.as_path(),
+        &thread_id_str,
+    )
+    .map_err(|err| ThreadStoreError::Internal {
+        message: format!("failed to locate context archives for {thread_id}: {err}"),
+    })?;
+    archive
+        .validate_deletion()
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("cannot safely delete context archives for {thread_id}: {err}"),
+        })?;
     thread_rollouts.rollout_ids.insert(thread_id);
     for rollout_id in thread_rollouts.rollout_ids {
         super::thread_history::delete_thread(store, rollout_id).await?;
@@ -295,12 +307,7 @@ async fn delete_thread_after_reference_check(
 
     // Keep archives if transcript deletion fails. A failed cleanup is reported
     // and is retried even when a previous attempt already removed the rollout.
-    codex_thread_context_archive::ArchiveStore::new(
-        store.config.codex_home.as_path(),
-        &thread_id_str,
-    )
-    .and_then(|archive| archive.delete())
-    .map_err(|err| ThreadStoreError::Internal {
+    archive.delete().map_err(|err| ThreadStoreError::Internal {
         message: format!("failed to delete context archives for {thread_id}: {err}"),
     })?;
 
@@ -409,6 +416,54 @@ mod tests {
             .expect("delete thread");
         assert!(archive.list().expect("list archive").is_empty());
         assert_eq!(other.read(&record.handle).expect("other archive"), record);
+    }
+
+    #[tokio::test]
+    async fn delete_thread_preserves_transcript_when_archive_directory_has_unrelated_files() {
+        use codex_thread_context_archive::{ArchiveRecord, ArchiveStore, text_sha256};
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let uuid = Uuid::from_u128(299);
+        let rollout =
+            write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        let archive = ArchiveStore::new(home.path(), &uuid.to_string()).expect("archive store");
+        let text = "archive text";
+        let record = ArchiveRecord {
+            handle: Uuid::new_v4().to_string(),
+            item_id: "message-id".into(),
+            role: "user".into(),
+            position: 0,
+            content_index: 0,
+            start_byte: 0,
+            end_byte: text.len(),
+            source_sha256: text_sha256(text),
+            text_sha256: text_sha256(text),
+            summary: "test".into(),
+            text: text.into(),
+            estimated_original_tokens: 10,
+            estimated_placeholder_tokens: 1,
+        };
+        archive.insert(&record).expect("insert archive");
+        let unrelated = archive
+            .record_path(&record.handle)
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("user-notes.txt");
+        std::fs::write(&unrelated, "keep me").expect("write unrelated file");
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+        assert!(
+            store
+                .delete_thread(DeleteThreadParams { thread_id })
+                .await
+                .is_err()
+        );
+        assert!(rollout.exists(), "preflight must preserve the transcript");
+        assert_eq!(
+            archive.read(&record.handle).expect("archive retained"),
+            record
+        );
+        assert_eq!(std::fs::read_to_string(unrelated).unwrap(), "keep me");
     }
 
     #[tokio::test]

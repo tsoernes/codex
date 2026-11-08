@@ -224,3 +224,38 @@ fn fork_copy_is_scoped_and_independent() -> io::Result<()> {
     assert_eq!(destination.read(&included.handle)?, included);
     Ok(())
 }
+
+#[test]
+fn deletion_refuses_unrelated_or_corrupt_entries_without_deleting_valid_archives() -> io::Result<()>
+{
+    let home = tempfile::tempdir()?;
+    let store = ArchiveStore::new(home.path(), &Uuid::new_v4().to_string())?;
+    let entry = record(0, "important");
+    store.insert(&entry)?;
+    let unrelated = store.directory.join("user-notes.txt");
+    fs::write(&unrelated, "keep me")?;
+    assert!(store.delete().is_err());
+    assert_eq!(store.read(&entry.handle)?, entry);
+    assert_eq!(fs::read_to_string(&unrelated)?, "keep me");
+    fs::remove_file(unrelated)?;
+    let corrupt = store.directory.join(format!("{}.json", Uuid::new_v4()));
+    fs::write(&corrupt, b"corrupt")?;
+    assert!(store.delete().is_err());
+    assert_eq!(store.read(&entry.handle)?, entry);
+    assert!(corrupt.exists());
+    Ok(())
+}
+
+#[test]
+fn deletion_removes_our_crash_leftover_temporary_files() -> io::Result<()> {
+    let home = tempfile::tempdir()?;
+    let store = ArchiveStore::new(home.path(), &Uuid::new_v4().to_string())?;
+    let entry = record(0, "important");
+    store.insert(&entry)?;
+    let temporary = store.directory.join(format!(".{}.tmp", Uuid::new_v4()));
+    fs::write(&temporary, b"partial")?;
+    store.delete()?;
+    assert!(!temporary.exists());
+    assert!(store.list()?.is_empty());
+    Ok(())
+}

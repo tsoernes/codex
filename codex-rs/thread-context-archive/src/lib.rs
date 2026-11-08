@@ -315,17 +315,81 @@ impl ArchiveStore {
         Ok(records)
     }
 
-    /// Delete all entries belonging to this thread. Missing stores are harmless.
+    /// Delete only verified archive records and our temporary files. Refuse to
+    /// remove unexpected files or directories, and leave all entries untouched
+    /// if validation fails. Missing stores are harmless.
     pub fn delete(&self) -> io::Result<()> {
-        match self.verify_existing_dirs() {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
+        let Some(owned_paths) = self.deletion_paths()? else {
+            return Ok(());
+        };
+        for path in owned_paths {
+            fs::remove_file(path)?;
         }
-        match fs::remove_dir_all(&self.directory) {
+        match fs::remove_dir(&self.directory) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             result => result,
         }
+    }
+
+    /// Validate cleanup before deleting the owning transcript, without removing files.
+    pub fn validate_deletion(&self) -> io::Result<()> {
+        self.deletion_paths().map(|_| ())
+    }
+
+    fn deletion_paths(&self) -> io::Result<Option<Vec<PathBuf>>> {
+        match self.verify_existing_dirs() {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        }
+        let entries = match fs::read_dir(&self.directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let mut owned_paths = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "unexpected archive directory entry",
+                ));
+            };
+            if !entry.file_type()?.is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "unexpected archive directory entry",
+                ));
+            }
+            if let Some(handle) = name.strip_suffix(".json") {
+                self.read(handle)?;
+            } else if let Some(handle) = name
+                .strip_prefix(".")
+                .and_then(|value| value.strip_suffix(".tmp"))
+            {
+                let id = Uuid::parse_str(handle).map_err(|_| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "unexpected archive temporary file",
+                    )
+                })?;
+                if id.to_string() != handle {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "noncanonical archive temporary file",
+                    ));
+                }
+            } else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "unexpected archive directory entry",
+                ));
+            }
+            owned_paths.push(entry.path());
+        }
+        Ok(Some(owned_paths))
     }
 
     /// Return the validated local record path for trusted client-side display.
