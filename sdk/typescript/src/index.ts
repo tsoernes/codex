@@ -19,6 +19,7 @@ export type {
   FileChangeItem,
   McpToolCallItem,
   WebSearchItem,
+  ContextArchiveItem,
   TodoListItem,
   ErrorItem,
 } from "./items";

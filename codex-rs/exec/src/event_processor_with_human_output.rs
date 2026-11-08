@@ -206,6 +206,9 @@ impl EventProcessorWithHumanOutput {
             ThreadItemPayload::ContextCompaction { .. } => {
                 eprintln!("{}", "context compacted".style(self.dimmed));
             }
+            ThreadItemPayload::ContextArchive(item) => {
+                eprintln!("{}", archive_notice(&item));
+            }
             _ => {}
         }
     }
@@ -543,6 +546,23 @@ fn should_print_final_message_to_tty(
     stderr_is_terminal: bool,
 ) -> bool {
     final_message.is_some() && !final_message_rendered && stdout_is_terminal && stderr_is_terminal
+}
+
+fn archive_notice(item: &codex_app_server_protocol::ContextArchiveItem) -> String {
+    let clean = |text: &str| {
+        text.chars()
+            .filter(|ch| !ch.is_control())
+            .collect::<String>()
+    };
+    format!(
+        "context archived: {}\n  history position {} · item {}\n  memory {} · ~{} tokens saved (~{:.1}% of span)\n  See the original in the transcript or ask Codex to read this memory.",
+        clean(&item.summary),
+        item.position,
+        clean(&item.source_item_id),
+        clean(&item.handle),
+        item.estimated_tokens_saved,
+        item.estimated_percent_saved
+    )
 }
 
 #[cfg(test)]

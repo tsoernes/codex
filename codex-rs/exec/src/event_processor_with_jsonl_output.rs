@@ -31,6 +31,7 @@ use crate::exec_events::CollabToolCallItem;
 use crate::exec_events::CollabToolCallStatus;
 use crate::exec_events::CommandExecutionItem;
 use crate::exec_events::CommandExecutionStatus as ExecCommandExecutionStatus;
+use crate::exec_events::ContextArchiveItem;
 use crate::exec_events::ErrorItem;
 use crate::exec_events::FileChangeItem;
 use crate::exec_events::FileUpdateChange;
@@ -319,6 +320,18 @@ impl EventProcessorWithJsonOutput {
                         Some(ApiWebSearchAction::Other) | None => WebSearchAction::Other,
                     },
                     results: item.results,
+                }),
+            }),
+            ThreadItemPayload::ContextArchive(item) => Some(ExecThreadItem {
+                id: make_id(),
+                details: ThreadItemDetails::ContextArchive(ContextArchiveItem {
+                    source_item_id: item.source_item_id,
+                    handle: item.handle,
+                    summary: item.summary,
+                    position: item.position,
+                    length_bytes: item.length_bytes,
+                    estimated_tokens_saved: item.estimated_tokens_saved,
+                    estimated_percent_saved: item.estimated_percent_saved,
                 }),
             }),
             _ => None,

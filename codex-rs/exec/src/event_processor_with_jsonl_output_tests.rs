@@ -147,3 +147,30 @@ fn mcp_tool_call_result_preserves_meta_in_jsonl_event() {
     );
     assert!(serialized["item"]["result"].get("meta").is_none());
 }
+
+#[test]
+fn archive_notice_is_exposed_as_structured_exec_item() {
+    let source = codex_app_server_protocol::ContextArchiveItem {
+        id: "notice".into(),
+        source_item_id: "msg_1".into(),
+        handle: "handle-1".into(),
+        summary: "older details".into(),
+        position: 4,
+        length_bytes: 1200,
+        estimated_tokens_saved: 200,
+        estimated_percent_saved: 80.0,
+    };
+    let mapped = EventProcessorWithJsonOutput::map_item_with_id(
+        ThreadItemPayload::ContextArchive(source),
+        || "item_1".to_string(),
+    )
+    .expect("archive notice should be emitted");
+    assert_eq!(
+        serde_json::to_value(mapped).unwrap(),
+        json!({
+            "id": "item_1", "type": "context_archive", "source_item_id": "msg_1",
+            "handle": "handle-1", "summary": "older details", "position": 4,
+            "length_bytes": 1200, "estimated_tokens_saved": 200, "estimated_percent_saved": 80.0
+        })
+    );
+}

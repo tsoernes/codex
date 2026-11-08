@@ -125,11 +125,28 @@ pub enum ThreadItemDetails {
     /// Captures a web search request. It starts when the search is kicked off
     /// and completes when results are returned to the agent.
     WebSearch(WebSearchItem),
+    /// A reversible replacement of older model context; the transcript is retained.
+    ContextArchive(ContextArchiveItem),
     /// Tracks the agent's running to-do list. It starts when the plan is first
     /// issued, updates as steps change state, and completes when the turn ends.
     TodoList(TodoListItem),
     /// Describes a non-fatal error surfaced as an item.
     Error(ErrorItem),
+}
+
+/// Metadata for a local thread-context archive, without its archived text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, TS)]
+pub struct ContextArchiveItem {
+    pub source_item_id: String,
+    pub handle: String,
+    pub summary: String,
+    #[ts(type = "number")]
+    pub position: usize,
+    #[ts(type = "number")]
+    pub length_bytes: usize,
+    #[ts(type = "number")]
+    pub estimated_tokens_saved: usize,
+    pub estimated_percent_saved: f64,
 }
 
 /// Response from the agent.

@@ -116,6 +116,19 @@ export type TodoListItem = {
   items: TodoItem[];
 };
 
+/** A reversible archive of older model context; the original transcript is retained. */
+export type ContextArchiveItem = {
+  id: string;
+  type: "context_archive";
+  source_item_id: string;
+  handle: string;
+  summary: string;
+  position: number;
+  length_bytes: number;
+  estimated_tokens_saved: number;
+  estimated_percent_saved: number;
+};
+
 /** Canonical union of thread items and their type-specific payloads. */
 export type ThreadItem =
   | AgentMessageItem
@@ -124,5 +137,6 @@ export type ThreadItem =
   | FileChangeItem
   | McpToolCallItem
   | WebSearchItem
+  | ContextArchiveItem
   | TodoListItem
   | ErrorItem;

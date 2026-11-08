@@ -647,3 +647,22 @@ fn turn_interrupted_clears_stale_final_message() {
     assert!(!processor.final_message_rendered);
     assert!(!processor.emit_final_message_on_shutdown);
 }
+
+#[test]
+fn archive_notice_shows_handle_savings_and_sanitizes_control_characters() {
+    let item = codex_app_server_protocol::ContextArchiveItem {
+        id: "notice".into(),
+        source_item_id: "msg_1".into(),
+        handle: "handle-1".into(),
+        summary: "older\u{1b}[31m details".into(),
+        position: 4,
+        length_bytes: 1200,
+        estimated_tokens_saved: 200,
+        estimated_percent_saved: 80.0,
+    };
+    let notice = super::archive_notice(&item);
+    assert!(notice.contains("handle-1"));
+    assert!(notice.contains("200 tokens saved"));
+    assert!(notice.contains("See the original"));
+    assert!(!notice.contains("\u{1b}"));
+}
