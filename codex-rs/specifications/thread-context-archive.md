@@ -33,4 +33,4 @@ Implementation ideas and proposed safeguards have not been confirmed as user req
 - Proceed with implementation based on a fresh git pull in a new branch.
 - Record how many tokens and what percentage of tokens the feature saves (user clarification, 2026-11-07).
 - Commit work incrementally as it progresses (user clarification, 2026-11-07).
-- If the feature works, create a feature request draft (user clarification, 2026-11-07); do not submit it without further authorization.
+- If the feature works, create a feature request draft (user clarification, 2026-11-07).
