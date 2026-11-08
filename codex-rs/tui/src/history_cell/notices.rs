@@ -357,7 +357,7 @@ pub(crate) fn new_context_archive_event(
     );
     let source = HyperlinkLine::new(Line::from(
         format!(
-            "  Model history position {} · item {}",
+            "  History position at archive {} · item {}",
             item.position, item.source_item_id
         )
         .dark_gray(),

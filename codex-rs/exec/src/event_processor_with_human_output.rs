@@ -555,7 +555,7 @@ fn archive_notice(item: &codex_app_server_protocol::ContextArchiveItem) -> Strin
             .collect::<String>()
     };
     format!(
-        "context archived: {}\n  history position {} · item {}\n  memory {} · ~{} tokens saved (~{:.1}% of span)\n  See the original in the transcript or ask Codex to read this memory.",
+        "context archived: {}\n  history position at archive {} · item {}\n  memory {} · ~{} tokens saved (~{:.1}% of span)\n  See the original in the transcript or ask Codex to read this memory.",
         clean(&item.summary),
         item.position,
         clean(&item.source_item_id),

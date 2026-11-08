@@ -295,7 +295,7 @@ async fn archive(
 
 fn metadata(entry: &ArchiveRecord) -> Value {
     json!({"handle": entry.handle, "item_id": entry.item_id, "role": entry.role,
-        "position": entry.position, "content_index": entry.content_index,
+        "position": entry.position, "position_at_archive": entry.position, "content_index": entry.content_index,
         "start_byte": entry.start_byte, "end_byte": entry.end_byte, "length_bytes": entry.text.len(),
         "summary": entry.summary, "estimated_original_tokens": entry.estimated_original_tokens,
         "estimated_placeholder_tokens": entry.estimated_placeholder_tokens,
