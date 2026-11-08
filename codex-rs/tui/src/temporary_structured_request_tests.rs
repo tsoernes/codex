@@ -28,6 +28,8 @@ fn agent_message_notification(turn_id: &str, text: &str) -> ServerNotification {
         turn_id.to_string(),
         ThreadItemPayload::AgentMessage {
             moderation: None,
+            model: None,
+            model_tier: None,
             id: "message-1".to_string(),
             text: text.to_string(),
             phase: None,

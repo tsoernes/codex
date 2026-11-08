@@ -30,6 +30,7 @@ use codex_protocol::approvals::GuardianCommandSource as CoreGuardianCommandSourc
 use codex_protocol::items::AgentMessageContent as CoreAgentMessageContent;
 pub use codex_protocol::items::AgentMessageDelivery;
 use codex_protocol::items::AgentMessageDisplay as CoreAgentMessageDisplay;
+pub use codex_protocol::items::AgentMessageModelTier;
 use codex_protocol::items::AgentMessageModeration as CoreAgentMessageModeration;
 pub use codex_protocol::items::AsyncUserInputQuestion;
 use codex_protocol::items::CollabAgentTool as CoreCollabAgentTool;
@@ -360,6 +361,12 @@ pub enum ThreadItemPayload {
         moderation: Option<AgentMessageModeration>,
         id: String,
         text: String,
+        /// Model that produced this assistant message, when known.
+        #[serde(default)]
+        model: Option<String>,
+        /// Adaptive routing tier used for this assistant message, when known.
+        #[serde(default)]
+        model_tier: Option<AgentMessageModelTier>,
         #[serde(default)]
         phase: Option<MessagePhase>,
         #[serde(default)]
@@ -1008,6 +1015,8 @@ impl From<CoreTurnItem> for ThreadItemPayload {
                     moderation: agent.moderation.map(Into::into),
                     id: agent.id,
                     text,
+                    model: agent.model,
+                    model_tier: agent.model_tier,
                     phase: agent.phase,
                     memory_citation: agent.memory_citation.map(Into::into),
                     delivery: agent.delivery,

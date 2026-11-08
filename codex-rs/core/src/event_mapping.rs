@@ -173,6 +173,8 @@ fn parse_agent_message(
         moderation: None,
         id,
         content,
+        model: None,
+        model_tier: None,
         phase,
         memory_citation: None,
         delivery: None,

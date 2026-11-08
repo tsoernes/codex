@@ -178,6 +178,8 @@ mod tests {
             })),
             RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "first answer".to_string(),
                 phase: None,
                 memory_citation: None,

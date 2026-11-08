@@ -1177,6 +1177,8 @@ mod tests {
                 "turn-1".to_string(),
                 ThreadItemPayload::AgentMessage {
                     moderation: None,
+                    model: None,
+                    model_tier: None,
                     id: "item-1".to_string(),
                     text: "Still working".to_string(),
                     phase: None,

@@ -642,6 +642,8 @@ impl ThreadHistoryBuilder {
                 }),
             id,
             text: payload.message.clone(),
+            model: payload.model.clone(),
+            model_tier: payload.model_tier,
             phase: payload.phase.clone(),
             memory_citation: payload.memory_citation.clone().map(Into::into),
             delivery: payload.delivery,
@@ -2177,6 +2179,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "Hi there".into(),
                 phase: None,
                 memory_citation: None,
@@ -2199,6 +2203,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "Reply two".into(),
                 phase: None,
                 memory_citation: None,
@@ -2241,6 +2247,8 @@ mod tests {
             first.items[1].payload,
             ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "item-2".into(),
                 text: "Hi there".into(),
                 phase: None,
@@ -2277,6 +2285,8 @@ mod tests {
             second.items[1].payload,
             ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "item-5".into(),
                 text: "Reply two".into(),
                 phase: None,
@@ -2994,6 +3004,8 @@ mod tests {
         ];
         let events = vec![EventMsg::AgentMessage(AgentMessageEvent {
             moderation: None,
+            model: None,
+            model_tier: None,
             message: "Final reply".into(),
             phase: Some(CoreMessagePhase::FinalAnswer),
             memory_citation: None,
@@ -3011,6 +3023,8 @@ mod tests {
             turns[0].items[0].payload,
             ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "item-1".into(),
                 text: "Final reply".into(),
                 phase: Some(CoreMessagePhase::FinalAnswer),
@@ -3142,6 +3156,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "interlude".into(),
                 phase: None,
                 memory_citation: None,
@@ -3193,6 +3209,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "Working...".into(),
                 phase: None,
                 memory_citation: None,
@@ -3218,6 +3236,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "Second attempt complete.".into(),
                 phase: None,
                 memory_citation: None,
@@ -3251,6 +3271,8 @@ mod tests {
             first_turn.items[1].payload,
             ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "item-2".into(),
                 text: "Working...".into(),
                 phase: None,
@@ -3278,6 +3300,8 @@ mod tests {
             second_turn.items[1].payload,
             ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "item-4".into(),
                 text: "Second attempt complete.".into(),
                 phase: None,
@@ -3301,6 +3325,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "A1".into(),
                 phase: None,
                 memory_citation: None,
@@ -3317,6 +3343,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "A2".into(),
                 phase: None,
                 memory_citation: None,
@@ -3334,6 +3362,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "A3".into(),
                 phase: None,
                 memory_citation: None,
@@ -3366,6 +3396,8 @@ mod tests {
                 },
                 &ThreadItemPayload::AgentMessage {
                     moderation: None,
+                    model: None,
+                    model_tier: None,
                     id: "item-2".into(),
                     text: "A1".into(),
                     phase: None,
@@ -3388,6 +3420,8 @@ mod tests {
                 },
                 &ThreadItemPayload::AgentMessage {
                     moderation: None,
+                    model: None,
+                    model_tier: None,
                     id: "item-4".into(),
                     text: "A3".into(),
                     phase: None,
@@ -3412,6 +3446,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "A1".into(),
                 phase: None,
                 memory_citation: None,
@@ -3428,6 +3464,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "A2".into(),
                 phase: None,
                 memory_citation: None,
@@ -4430,6 +4468,8 @@ mod tests {
                 turn_id: turn_id.clone(),
                 item: CoreTurnItem::AgentMessage(codex_protocol::items::AgentMessageItem {
                     moderation: None,
+                    model: None,
+                    model_tier: None,
                     id: id.into(),
                     content: vec![codex_protocol::items::AgentMessageContent::Text {
                         text: text.into(),
@@ -4481,6 +4521,8 @@ mod tests {
         for message in ["draft", "answer"] {
             builder.handle_event(&EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: message.into(),
                 phase: None,
                 memory_citation: None,
@@ -4791,6 +4833,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "still in b".into(),
                 phase: None,
                 memory_citation: None,
@@ -4988,6 +5032,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "still in b".into(),
                 phase: None,
                 memory_citation: None,
@@ -5268,6 +5314,8 @@ mod tests {
             }),
             EventMsg::AgentMessage(AgentMessageEvent {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 message: "done".into(),
                 phase: None,
                 memory_citation: None,

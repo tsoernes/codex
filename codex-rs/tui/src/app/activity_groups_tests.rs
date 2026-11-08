@@ -197,6 +197,8 @@ async fn every_page_split_folds_reasoning_before_answer_and_completion_boundarie
             if let Some(text) = answer {
                 items.push(ThreadItemPayload::AgentMessage {
                     moderation: None,
+                    model: None,
+                    model_tier: None,
                     id: "answer".to_owned(),
                     text: text.to_owned(),
                     phase: None,

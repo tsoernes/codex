@@ -211,5 +211,22 @@ async fn archive_changes_model_input_without_destroying_transcript() -> Result<(
         post_compact_list.contains(&entries[0].handle),
         "archived memory must survive compaction"
     );
+    resumed.codex.flush_rollout().await?;
+    let stored = resumed
+        .thread_store
+        .read_thread(codex_thread_store::ReadThreadParams {
+            thread_id: resumed.session_configured.thread_id,
+            include_archived: true,
+            include_history: true,
+        })
+        .await?;
+    let history = stored.history.expect("persisted thread history");
+    let turns = codex_app_server_protocol::build_turns_from_rollout_items(&history.items);
+    assert!(turns.iter().flat_map(|turn| turn.item_payloads()).any(|item|
+        matches!(item, codex_app_server_protocol::ThreadItemPayload::AgentMessage { text, .. } if text == &original)),
+        "the full original message must remain in the user-visible transcript after compaction");
+    assert!(turns.iter().flat_map(|turn| turn.item_payloads()).any(|item|
+        matches!(item, codex_app_server_protocol::ThreadItemPayload::ContextArchive(archive) if archive.handle == entries[0].handle)),
+        "the archive notice must remain in the user-visible transcript after compaction");
     Ok(())
 }

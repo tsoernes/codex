@@ -39,6 +39,8 @@ fn agent_status_uses_bounded_buffered_activity() {
             "turn-1".to_string(),
             ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "message-1".to_string(),
                 text: "Finished checking the focused TUI tests.".to_string(),
                 phase: None,

@@ -41,6 +41,7 @@ mod abort_lifecycle;
 mod abort_tasks;
 #[path = "actor_access_program_tests.rs"]
 mod actor_access_program;
+mod adaptive_model_routing;
 mod additional_context;
 #[path = "agent_control_tests.rs"]
 mod agent_control;

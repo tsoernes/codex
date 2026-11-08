@@ -7,6 +7,7 @@ use super::session::SessionConfiguration;
 use super::step_settings::ResolvedStepSettings;
 use super::step_settings::StepSettingsConstraints;
 use super::step_settings::StepSettingsUpdate;
+use super::turn_context::AdaptiveModelRoutingState;
 use super::turn_context::TurnContext;
 use crate::config::Config;
 use crate::config::ConstraintResult;
@@ -26,6 +27,12 @@ use codex_protocol::protocol::TurnSettingsUpdate;
 use codex_protocol::protocol::TurnSettingsUpdateOutcome;
 use std::sync::Arc;
 
+#[derive(Clone, Copy)]
+enum TurnSettingsUpdateSource {
+    Client,
+    AdaptiveModelRouting(AdaptiveModelRoutingState),
+}
+
 /// Temporary restrictions while approvals and Guardian still read the admitted
 /// `TurnContext`. Ordinary live authorization is validated separately. Remove
 /// these restrictions as their consumers migrate to captured step settings.
@@ -34,6 +41,7 @@ fn check_legacy_turn_safety(
     current: &ResolvedStepSettings,
     destination: &ResolvedStepSettings,
     live_config: &Config,
+    source: TurnSettingsUpdateSource,
 ) -> Result<(), String> {
     let stack = &live_config.config_layer_stack;
     let requirements = stack.requirements();
@@ -82,6 +90,7 @@ fn check_legacy_turn_safety(
         &destination.model_info,
         &turn_context.config,
         live_config,
+        source,
     )
 }
 
@@ -93,11 +102,16 @@ fn check_legacy_model_safety(
     destination: &CatalogModel,
     admitted_config: &Config,
     live_config: &Config,
+    source: TurnSettingsUpdateSource,
 ) -> Result<(), String> {
-    if admitted.origin == ModelOrigin::Synthetic || current.origin == ModelOrigin::Synthetic {
+    if !matches!(source, TurnSettingsUpdateSource::AdaptiveModelRouting(_))
+        && (admitted.origin == ModelOrigin::Synthetic || current.origin == ModelOrigin::Synthetic)
+    {
         return Err("the active model has only fallback metadata".to_string());
     }
-    if destination.origin == ModelOrigin::Synthetic {
+    if !matches!(source, TurnSettingsUpdateSource::AdaptiveModelRouting(_))
+        && destination.origin == ModelOrigin::Synthetic
+    {
         return Err("the destination model has only fallback metadata".to_string());
     }
     let retained_models = [admitted, current];
@@ -236,13 +250,80 @@ impl Session {
         turn_id: &str,
         update: TurnSettingsUpdate,
     ) -> TurnSettingsUpdateOutcome {
+        self.apply_turn_settings_with_source(turn_id, update, TurnSettingsUpdateSource::Client)
+            .await
+    }
+
+    pub(crate) async fn apply_adaptive_model_route(
+        &self,
+        turn_id: &str,
+        target: AdaptiveModelRoutingState,
+    ) -> TurnSettingsUpdateOutcome {
+        let model = {
+            let active = self.active_turn.lock().await;
+            let Some(turn_context) = active
+                .as_ref()
+                .and_then(|active| active.task.as_ref())
+                .map(|task| &task.turn_context)
+                .filter(|turn_context| turn_context.sub_id == turn_id)
+            else {
+                return TurnSettingsUpdateOutcome::TargetUnavailable;
+            };
+            if turn_context.config.agent_model_routing_scope
+                != Some(codex_config::config_toml::AgentModelRoutingScope::All)
+                || turn_context.session_source.is_non_root_agent()
+            {
+                return TurnSettingsUpdateOutcome::Rejected {
+                    reason: "adaptive model routing is not enabled for this turn".to_string(),
+                };
+            }
+            match (turn_context.adaptive_model_routing_state(), target) {
+                (AdaptiveModelRoutingState::Pending, AdaptiveModelRoutingState::Simple) => {
+                    turn_context.config.agent_simple_model.clone()
+                }
+                (AdaptiveModelRoutingState::Pending, AdaptiveModelRoutingState::Regular)
+                | (AdaptiveModelRoutingState::Simple, AdaptiveModelRoutingState::Escalated) => {
+                    turn_context.model_info().slug.clone()
+                }
+                _ => {
+                    return TurnSettingsUpdateOutcome::Rejected {
+                        reason: "adaptive model routing has already selected a model".to_string(),
+                    };
+                }
+            }
+        };
+        let update = TurnSettingsUpdate {
+            model: Some(model),
+            ..Default::default()
+        };
+        self.apply_turn_settings_with_source(
+            turn_id,
+            update,
+            TurnSettingsUpdateSource::AdaptiveModelRouting(target),
+        )
+        .await
+    }
+
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the final managed-policy check and active settings publication must remain atomic"
+    )]
+    async fn apply_turn_settings_with_source(
+        &self,
+        turn_id: &str,
+        update: TurnSettingsUpdate,
+        source: TurnSettingsUpdateSource,
+    ) -> TurnSettingsUpdateOutcome {
         let updates_model_settings = update.model.is_some()
             || update.effort.is_some()
             || update.summary.is_some()
             || update.service_tier.is_some();
         let requires_model_switching = updates_model_settings
             || (update.approvals_reviewer.is_none() && update.environments.is_none());
-        if requires_model_switching && !self.features.enabled(Feature::StepModelSwitching) {
+        if matches!(source, TurnSettingsUpdateSource::Client)
+            && requires_model_switching
+            && !self.features.enabled(Feature::StepModelSwitching)
+        {
             return TurnSettingsUpdateOutcome::Rejected {
                 reason: "turn settings updates require the step_model_switching feature"
                     .to_string(),
@@ -269,6 +350,27 @@ impl Session {
         let Some((turn_context, task_done, current)) = target else {
             return TurnSettingsUpdateOutcome::TargetUnavailable;
         };
+        if let TurnSettingsUpdateSource::AdaptiveModelRouting(target) = source {
+            let valid_target = matches!(
+                (turn_context.adaptive_model_routing_state(), target),
+                (
+                    AdaptiveModelRoutingState::Pending,
+                    AdaptiveModelRoutingState::Simple
+                ) | (
+                    AdaptiveModelRoutingState::Pending,
+                    AdaptiveModelRoutingState::Regular
+                ) | (
+                    AdaptiveModelRoutingState::Simple,
+                    AdaptiveModelRoutingState::Escalated
+                )
+            );
+            if !valid_target {
+                return TurnSettingsUpdateOutcome::Rejected {
+                    reason: "adaptive model routing state changed before the model switch"
+                        .to_string(),
+                };
+            }
+        }
         let TurnSettingsUpdate {
             approvals_reviewer,
             environments: environment_requests,
@@ -326,10 +428,23 @@ impl Session {
         {
             return TurnSettingsUpdateOutcome::TargetUnavailable;
         }
-        let updated_settings = match prepared {
+        let mut updated_settings = match prepared {
             Ok(settings) => settings,
             Err(reason) => return TurnSettingsUpdateOutcome::Rejected { reason },
         };
+        if matches!(source, TurnSettingsUpdateSource::AdaptiveModelRouting(_))
+            && let Some(settings) = &mut updated_settings
+        {
+            // The admitted turn keeps its computer-use review requirement while the
+            // model changes. Carry that requirement into step metadata too, because
+            // execution adapters can consume the current step's model metadata.
+            let admitted_model = turn_context.model_info();
+            let destination_model = Arc::make_mut(&mut settings.model_info);
+            if destination_model.guardian.is_none() && admitted_model.computer_use_review_required()
+            {
+                destination_model.node_repl_auto_review_required = true;
+            }
+        }
         let candidate_settings = updated_settings.as_ref().unwrap_or(current.as_ref());
 
         // Recheck the latest rules before applying the update.
@@ -368,6 +483,7 @@ impl Session {
                     &current,
                     candidate_settings,
                     &state.session_configuration.original_config_do_not_use,
+                    source,
                 )?;
             }
             Ok::<_, String>(())
@@ -375,7 +491,6 @@ impl Session {
         if let Err(reason) = validation {
             return TurnSettingsUpdateOutcome::Rejected { reason };
         }
-
         // Save changed settings first. The manager then installs any new environment list before
         // waking waiting work. The next step cannot read either until we release this lock.
         if let Some(settings) = updated_settings {
@@ -385,6 +500,9 @@ impl Session {
         }
         if environments.is_some() {
             self.services.turn_environments.update_selections(proposed);
+        }
+        if let TurnSettingsUpdateSource::AdaptiveModelRouting(target) = source {
+            task.turn_context.set_adaptive_model_routing_state(target);
         }
         TurnSettingsUpdateOutcome::Applied
     }

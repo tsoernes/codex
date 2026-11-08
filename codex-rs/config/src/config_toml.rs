@@ -780,6 +780,10 @@ pub struct AgentsToml {
     pub default_subagent_model: Option<String>,
     /// Default reasoning effort for spawned subagents when the spawn call does not select one.
     pub default_subagent_reasoning_effort: Option<ReasoningEffort>,
+    /// Enables adaptive model routing for all main-thread messages or only delegated subagents.
+    pub model_routing: Option<AgentModelRoutingScope>,
+    /// Model used when adaptive routing selects the simpler tier. Defaults to `gpt-6-luna`.
+    pub simple_model: Option<String>,
     /// Removed agent-job setting retained as a no-op for compatibility.
     #[schemars(skip)]
     pub job_max_runtime_seconds: Option<u64>,
@@ -798,6 +802,16 @@ pub struct AgentsToml {
     /// ```
     #[serde(default, flatten)]
     pub roles: BTreeMap<String, AgentRoleToml>,
+}
+
+/// Selects which Codex requests the adaptive model router may route.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentModelRoutingScope {
+    /// Classify each main-thread request and also allow the main model to route subagents.
+    All,
+    /// Route only delegated subagent tasks selected by the main model.
+    SubagentsOnly,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
@@ -1087,6 +1101,46 @@ mod tests {
                 "{mode:?}, {platform:?}, {level:?}"
             );
         }
+    }
+
+    #[test]
+    fn agent_model_routing_scope_deserializes_alongside_role_tables() {
+        let config: ConfigToml = toml::from_str(
+            r#"[agents]
+model_routing = "all"
+simple_model = "gpt-6-luna"
+
+[agents.researcher]
+description = "Research role."
+"#,
+        )
+        .expect("adaptive routing should deserialize as an agents setting");
+
+        assert_eq!(
+            config.agents,
+            Some(AgentsToml {
+                model_routing: Some(AgentModelRoutingScope::All),
+                simple_model: Some("gpt-6-luna".to_string()),
+                roles: BTreeMap::from([(
+                    "researcher".to_string(),
+                    AgentRoleToml {
+                        description: Some("Research role.".to_string()),
+                        ..Default::default()
+                    },
+                )]),
+                ..Default::default()
+            })
+        );
+
+        let config: ConfigToml = toml::from_str("[agents]\nmodel_routing = \"subagents_only\"")
+            .expect("subagent-only adaptive routing should deserialize");
+        assert_eq!(
+            config
+                .agents
+                .expect("agents should be present")
+                .model_routing,
+            Some(AgentModelRoutingScope::SubagentsOnly)
+        );
     }
 
     #[test]

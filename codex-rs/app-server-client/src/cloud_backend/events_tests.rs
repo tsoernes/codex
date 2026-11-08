@@ -80,6 +80,8 @@ fn completed_reply_preserves_the_full_text_questions_and_timestamp() -> Result<(
             "turn".into(),
             protocol::ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "reply".into(),
                 text: "Choose one".into(),
                 phase: None,

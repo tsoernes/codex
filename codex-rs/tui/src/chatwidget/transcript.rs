@@ -52,6 +52,8 @@ pub(super) struct TranscriptState {
     pub(super) active_streamed_agent_message: Option<(String, String)>,
     /// Turn/item identity and raw source of the latest interleaved stream flush.
     pub(super) last_flushed_agent_message: Option<(String, String)>,
+    /// Model/tier label for the latest assistant message in the current turn.
+    pub(super) last_completed_agent_model_label: Option<String>,
     /// Raw markdown of the most recently completed proposed plan.
     pub(super) latest_proposed_plan_markdown: Option<String>,
     /// Whether this turn already produced a copyable response.
@@ -113,6 +115,7 @@ impl TranscriptState {
         self.last_completed_agent_message = None;
         self.active_streamed_agent_message = None;
         self.last_flushed_agent_message = None;
+        self.last_completed_agent_model_label = None;
         self.saw_plan_update_this_turn = false;
         self.saw_plan_item_this_turn = false;
         self.latest_proposed_plan_markdown = None;

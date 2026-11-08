@@ -73,6 +73,8 @@ mod tests {
         let mut thread = test_thread(vec![
             ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "agent-1".to_string(),
                 text: "kept".to_string(),
                 phase: None,
@@ -134,6 +136,8 @@ mod tests {
             thread.turns[0].items[0].payload,
             ThreadItemPayload::AgentMessage {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "agent-1".to_string(),
                 text: "kept".to_string(),
                 phase: None,

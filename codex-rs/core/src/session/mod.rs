@@ -5660,8 +5660,9 @@ impl Session {
         token_usage: Option<&TokenUsage>,
         context: TokenUsageContext,
     ) -> CodexResult<()> {
-        if let Some(token_usage) = token_usage {
-            let token_info = {
+        let mut token_info = None;
+        let budget_result = if let Some(token_usage) = token_usage {
+            token_info = {
                 let mut state = self.state.lock().await;
                 match context {
                     TokenUsageContext::Sampling {
@@ -5688,6 +5689,7 @@ impl Session {
                             last_usage_includes_reasoning: None,
                             last_token_usage: TokenUsage::default(),
                             model_context_window: turn_context.model_context_window(),
+                            model_routing_usage: None,
                         });
                         info.total_token_usage.add_assign(token_usage);
                         state.set_token_info(Some(info.clone()));
@@ -5713,23 +5715,35 @@ impl Session {
                     token_usage,
                 );
             }
-            let budget_result = self
-                .record_rollout_budget_usage(&turn_context.sub_id, token_usage)
-                .await;
-            if let Some(token_info) = token_info.as_ref() {
-                for contributor in self.services.extensions.token_usage_contributors() {
-                    contributor
-                        .on_token_usage(
-                            &self.services.session_extension_data,
-                            &self.services.thread_extension_data,
-                            turn_context.extension_data.as_ref(),
-                            token_info,
-                        )
-                        .await;
-                }
-            }
-            budget_result?;
+            self.record_rollout_budget_usage(&turn_context.sub_id, token_usage)
+                .await
+        } else {
+            Ok(())
+        };
+
+        if turn_context.config.agent_model_routing_scope.is_some() {
+            let mut state = self.state.lock().await;
+            state.record_model_routing_usage(
+                &turn_context.config.agent_simple_model,
+                &settings.model_info.slug,
+                token_usage,
+            );
+            token_info = state.token_info();
         }
+
+        if let Some(token_info) = token_info.as_ref() {
+            for contributor in self.services.extensions.token_usage_contributors() {
+                contributor
+                    .on_token_usage(
+                        &self.services.session_extension_data,
+                        &self.services.thread_extension_data,
+                        turn_context.extension_data.as_ref(),
+                        token_info,
+                    )
+                    .await;
+            }
+        }
+        budget_result?;
         Ok(())
     }
 
@@ -5748,6 +5762,7 @@ impl Session {
                 last_usage_includes_reasoning: None,
                 last_token_usage: TokenUsage::default(),
                 model_context_window: None,
+                model_routing_usage: None,
             });
 
             info.last_token_usage = TokenUsage {

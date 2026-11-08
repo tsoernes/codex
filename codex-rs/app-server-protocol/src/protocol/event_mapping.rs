@@ -494,6 +494,8 @@ mod tests {
         let item = codex_protocol::items::TurnItem::AgentMessage(
             codex_protocol::items::AgentMessageItem {
                 moderation: None,
+                model: None,
+                model_tier: None,
                 id: "answer".into(),
                 content: vec![codex_protocol::items::AgentMessageContent::Text {
                     text: "Answer".into(),

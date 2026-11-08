@@ -42,6 +42,13 @@
       ],
       "type": "object"
     },
+    "AgentMessageModelTier": {
+      "enum": [
+        "simple",
+        "regular"
+      ],
+      "type": "string"
+    },
     "AgentMessageModeration": {
       "properties": {
         "display": {
@@ -1547,6 +1554,26 @@
                 }
               ],
               "default": null
+            },
+            "model": {
+              "default": null,
+              "description": "Model that produced this assistant message, when known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "modelTier": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/AgentMessageModelTier"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Adaptive routing tier used for this assistant message, when known."
             },
             "moderation": {
               "anyOf": [

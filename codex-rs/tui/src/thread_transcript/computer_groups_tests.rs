@@ -165,6 +165,8 @@ fn joins_respect_actual_turns_and_intervening_items() {
     );
     turns[0].items[1] = ThreadItem::untimed(ThreadItemPayload::AgentMessage {
         moderation: None,
+        model: None,
+        model_tier: None,
         id: "message".to_string(),
         text: "Visible boundary".to_string(),
         phase: None,
