@@ -102,6 +102,7 @@ pub(super) async fn delete_thread(
     let thread_rollouts = ThreadRollouts::from_index(&reference_index, thread_id);
     check_attached_children(&reference_index, &[thread_id])?;
     ensure_no_external_references(&reference_index, std::slice::from_ref(&thread_rollouts))?;
+    validated_thread_archive(store, thread_id)?;
     if let Some(cleanup) = &store.thread_data_cleanup {
         cleanup(vec![thread_id]).await?;
     }
@@ -149,6 +150,9 @@ pub(super) async fn delete_threads(
         .collect::<Vec<_>>();
     check_attached_children(&reference_index, &lock_thread_ids)?;
     ensure_no_external_references(&reference_index, thread_rollouts.as_slice())?;
+    for &thread_id in &lock_thread_ids {
+        validated_thread_archive(store, thread_id)?;
+    }
     if let Some(cleanup) = &store.thread_data_cleanup {
         cleanup(thread_ids.clone()).await?;
     }
@@ -266,18 +270,7 @@ async fn delete_thread_after_reference_check(
             });
         }
     }
-    let archive = codex_thread_context_archive::ArchiveStore::new(
-        store.config.codex_home.as_path(),
-        &thread_id_str,
-    )
-    .map_err(|err| ThreadStoreError::Internal {
-        message: format!("failed to locate context archives for {thread_id}: {err}"),
-    })?;
-    archive
-        .validate_deletion()
-        .map_err(|err| ThreadStoreError::Internal {
-            message: format!("cannot safely delete context archives for {thread_id}: {err}"),
-        })?;
+    let archive = validated_thread_archive(store, thread_id)?;
     thread_rollouts.rollout_ids.insert(thread_id);
     for rollout_id in thread_rollouts.rollout_ids {
         super::thread_history::delete_thread(store, rollout_id).await?;
@@ -316,6 +309,25 @@ async fn delete_thread_after_reference_check(
     }
 
     Ok(())
+}
+
+fn validated_thread_archive(
+    store: &LocalThreadStore,
+    thread_id: ThreadId,
+) -> ThreadStoreResult<codex_thread_context_archive::ArchiveStore> {
+    let archive = codex_thread_context_archive::ArchiveStore::new(
+        store.config.codex_home.as_path(),
+        &thread_id.to_string(),
+    )
+    .map_err(|err| ThreadStoreError::Internal {
+        message: format!("failed to locate context archives for {thread_id}: {err}"),
+    })?;
+    archive
+        .validate_deletion()
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("cannot safely delete context archives for {thread_id}: {err}"),
+        })?;
+    Ok(archive)
 }
 
 pub(super) fn delete_rollout_file(
@@ -421,8 +433,16 @@ mod tests {
     #[tokio::test]
     async fn delete_thread_preserves_transcript_when_archive_directory_has_unrelated_files() {
         use codex_thread_context_archive::{ArchiveRecord, ArchiveStore, text_sha256};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
         let home = TempDir::new().expect("temp dir");
-        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let cleanup_called = Arc::new(AtomicUsize::new(0));
+        let called = Arc::clone(&cleanup_called);
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None)
+            .with_thread_data_cleanup(move |_| {
+                called.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { Ok(()) })
+            });
         let uuid = Uuid::from_u128(299);
         let rollout =
             write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
@@ -459,6 +479,11 @@ mod tests {
                 .is_err()
         );
         assert!(rollout.exists(), "preflight must preserve the transcript");
+        assert_eq!(
+            cleanup_called.load(Ordering::SeqCst),
+            0,
+            "preflight must run before related data cleanup"
+        );
         assert_eq!(
             archive.read(&record.handle).expect("archive retained"),
             record
