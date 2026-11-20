@@ -414,6 +414,59 @@ fn thread_resume_response_round_trips_initial_turns_page() {
 }
 
 #[test]
+fn context_archive_history_round_trips_with_arbitrary_precision() {
+    let payload = ThreadItemPayload::ContextArchive(ContextArchiveItem {
+        id: "archive-1".to_string(),
+        source_item_id: "source-1".to_string(),
+        handle: "handle-1".to_string(),
+        summary: "summary".to_string(),
+        position: 21,
+        length_bytes: 20_107,
+        estimated_tokens_saved: 4_928,
+        estimated_percent_saved: 98.03063457330416,
+    });
+    let encoded = serde_json::to_string(&payload).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ThreadItemPayload>(&encoded).unwrap(),
+        payload
+    );
+    let ThreadItemPayload::ContextArchive(archive) = &payload else {
+        panic!("expected context archive");
+    };
+    let turn_item = TurnItem::Extension(codex_extension_items::ExtensionItem::ContextArchive(
+        archive.clone(),
+    ));
+    let encoded = serde_json::to_string(&turn_item).unwrap();
+    let decoded: TurnItem = serde_json::from_str(&encoded).unwrap();
+    let TurnItem::Extension(codex_extension_items::ExtensionItem::ContextArchive(decoded)) =
+        decoded
+    else {
+        panic!("expected context archive turn item");
+    };
+    assert_eq!(&decoded, archive);
+
+    let response = ThreadItemsListResponse {
+        data: vec![ThreadItemEntry {
+            turn_id: "turn-1".to_string(),
+            output_deferred: false,
+            item: ThreadItem::untimed(payload),
+            started_at_ms: None,
+            completed_at_ms: None,
+        }],
+        next_cursor: None,
+        backwards_cursor: None,
+    };
+    let encoded = serde_json::to_string(&response).unwrap();
+    let decoded: ThreadItemsListResponse = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(decoded, response);
+    let value: JsonValue = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(
+        serde_json::from_value::<ThreadItemsListResponse>(value).unwrap(),
+        response
+    );
+}
+
+#[test]
 fn thread_items_list_round_trips() {
     let params = ThreadItemsListParams {
         thread_id: "thr_123".to_string(),

@@ -41,6 +41,7 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 zstd = { workspace = true }
 
 [dev-dependencies]
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
 codex-protocol-test-support = { workspace = true }
 anyhow = { workspace = true }
 codex-utils-cargo-bin = { workspace = true }

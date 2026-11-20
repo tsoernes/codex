@@ -21,3 +21,4 @@ ts-rs = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
+serde_json = { workspace = true, features = ["arbitrary_precision"] }

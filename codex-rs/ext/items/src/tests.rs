@@ -11,6 +11,31 @@ use super::web_search::WebSearchAction;
 use super::web_search::WebSearchItem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 
+#[test]
+fn context_archive_fractional_percentage_round_trips_with_arbitrary_precision() {
+    let input = r#"{"kind":"context.archive","id":"archive-1","sourceItemId":"source-1","handle":"handle-1","summary":"summary","position":21,"lengthBytes":20107,"estimatedTokensSaved":4928,"estimatedPercentSaved":98.03063457330416}"#;
+    let item: ExtensionItem = serde_json::from_str(input).expect("deserialize tagged extension");
+    let ExtensionItem::ContextArchive(archive) = &item else {
+        panic!("expected context archive");
+    };
+    assert_eq!(
+        archive.estimated_percent_saved.to_bits(),
+        98.03063457330416_f64.to_bits()
+    );
+    let value = serde_json::to_value(&item).expect("serialize extension");
+    assert_eq!(
+        serde_json::from_value::<ExtensionItem>(value).unwrap(),
+        item
+    );
+
+    let integer_input = input.replace("98.03063457330416", "42");
+    assert!(serde_json::from_str::<ExtensionItem>(&integer_input).is_ok());
+    let invalid_input = input.replace("98.03063457330416", r#"{"bad":"number"}"#);
+    assert!(serde_json::from_str::<ExtensionItem>(&invalid_input).is_err());
+    let overflow_input = input.replace("98.03063457330416", "1e400");
+    assert!(serde_json::from_str::<ExtensionItem>(&overflow_input).is_err());
+}
+
 fn completed_image_generation_item() -> ExtensionItem {
     ExtensionItem::ImageGeneration(ImageGenerationItem {
         id: "image-1".to_string(),
