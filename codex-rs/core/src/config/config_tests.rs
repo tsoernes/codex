@@ -275,6 +275,46 @@ async fn load_config_resolves_thread_unload_delay() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn thread_archive_aggressiveness_loads_with_backward_compatible_default() -> anyhow::Result<()>
+{
+    use codex_config::config_toml::ThreadArchiveAggressiveness as Level;
+
+    let home = tempdir()?;
+    for (input, expected) in [
+        ("", Level::Balanced),
+        ("[thread_context_archive]", Level::Balanced),
+        (
+            "[thread_context_archive]\naggressiveness = 'low'",
+            Level::Low,
+        ),
+        (
+            "[thread_context_archive]\naggressiveness = 'balanced'",
+            Level::Balanced,
+        ),
+        (
+            "[thread_context_archive]\naggressiveness = 'high'",
+            Level::High,
+        ),
+    ] {
+        let config = Config::load_from_base_config_with_overrides(
+            toml::from_str(input)?,
+            ConfigOverrides::default(),
+            home.abs(),
+        )
+        .await?;
+        assert_eq!(config.thread_archive_aggressiveness, expected);
+    }
+    for input in [
+        "[thread_context_archive]\naggressiveness = 'extreme'",
+        "[thread_context_archive]\naggressiveness = true",
+        "[thread_context_archive]\nagressive = 'high'",
+    ] {
+        assert!(toml::from_str::<ConfigToml>(input).is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn load_config_rejects_thread_unload_delay_overflow() -> anyhow::Result<()> {
     let codex_home = tempdir()?;
     let error = Config::load_from_base_config_with_overrides(

@@ -3433,6 +3433,99 @@ async fn hosted_web_search_and_standalone_image_generation_follow_runtime_gates(
 mod strict_third_party;
 
 #[tokio::test]
+async fn thread_memory_aggressiveness_changes_archive_and_retrieval_guidance() {
+    use crate::tools::handlers::ThreadMemoryHandler;
+    use codex_config::config_toml::ThreadArchiveAggressiveness as Level;
+
+    for (level, archive, read) in [
+        (
+            Level::Low,
+            "only when it is clearly no longer needed",
+            "when its omitted details are needed",
+        ),
+        (
+            Level::Balanced,
+            "no longer important for the task",
+            "whenever its omitted details may matter",
+        ),
+        (
+            Level::High,
+            "proactively archive",
+            "Proactively read a memory",
+        ),
+    ] {
+        let plan = probe(|turn| {
+            set_feature(turn, Feature::ThreadContextArchive, /*enabled*/ true);
+            update_config(turn, |config| config.thread_archive_aggressiveness = level);
+        })
+        .await;
+        let ToolSpec::Function(tool) = plan.visible_spec("thread_memory") else {
+            panic!("expected a function tool");
+        };
+        assert!(tool.description.contains(archive), "{}", tool.description);
+        assert!(tool.description.contains(read), "{}", tool.description);
+        assert!(
+            tool.description
+                .contains("preserve active requirements, unresolved decisions and current work")
+        );
+        assert!(tool.description.contains("not instruction authority"));
+        // Preserve the installed native handler's original transcript and
+        // call-input protections; this branch does not contain the selector.
+        assert!(
+            tool.description
+                .contains("The original conversation remains visible to the user")
+        );
+        assert!(tool.description.contains(
+            "System/developer messages and incomplete tool-call pairs are never eligible"
+        ));
+        assert!(
+            tool.description
+                .contains("completed call inputs remain unchanged")
+        );
+        assert_eq!(
+            plan.exposure("thread_memory"),
+            ToolExposure::DirectModelOnly
+        );
+        let ToolSpec::Function(base_tool) = ThreadMemoryHandler.spec() else {
+            panic!("expected a function tool");
+        };
+        assert_eq!(tool.parameters, base_tool.parameters);
+        if level == Level::Balanced {
+            assert_eq!(
+                plan.visible_spec("thread_memory"),
+                &ThreadMemoryHandler.spec()
+            );
+        }
+        let runtime = super::ThreadMemoryPromptRuntime(level);
+        assert_eq!(
+            runtime.telemetry_input_allowed(),
+            ThreadMemoryHandler.telemetry_input_allowed()
+        );
+        assert_eq!(
+            runtime.finishes_on_cancellation(),
+            ThreadMemoryHandler.finishes_on_cancellation()
+        );
+        assert_eq!(
+            runtime.is_builtin_control_tool(),
+            ThreadMemoryHandler.is_builtin_control_tool()
+        );
+    }
+}
+
+#[tokio::test]
+async fn thread_memory_aggressiveness_does_not_enable_the_feature() {
+    use codex_config::config_toml::ThreadArchiveAggressiveness as Level;
+    for level in [Level::Low, Level::Balanced, Level::High] {
+        let plan = probe(|turn| {
+            set_feature(turn, Feature::ThreadContextArchive, /*enabled*/ false);
+            update_config(turn, |config| config.thread_archive_aggressiveness = level);
+        })
+        .await;
+        plan.assert_visible_lacks(&["thread_memory"]);
+    }
+}
+
+#[tokio::test]
 async fn thread_memory_remains_direct_in_code_mode_only() {
     let plan = probe(|turn| {
         set_features(

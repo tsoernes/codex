@@ -237,6 +237,7 @@ mod subagent_dynamic_tools;
 mod subagent_notifications;
 mod subagent_service_tier;
 mod thread_context_archive;
+mod thread_context_archive_high_only;
 mod token_budget;
 mod token_usage_rollout;
 mod tool_harness;

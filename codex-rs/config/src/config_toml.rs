@@ -162,6 +162,25 @@ pub struct FeatureToggleToml {
     pub enabled: Option<bool>,
 }
 
+/// How proactively the model archives and retrieves this thread's context.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadArchiveAggressiveness {
+    Low,
+    #[default]
+    Balanced,
+    High,
+}
+
+/// Settings for the experimental local thread context archive.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ThreadContextArchiveToml {
+    /// Model guidance for archive and retrieval frequency. Defaults to balanced.
+    pub aggressiveness: Option<ThreadArchiveAggressiveness>,
+}
+
 /// Base config deserialized from ~/.codex/config.toml.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -493,6 +512,9 @@ pub struct ConfigToml {
 
     /// Memories subsystem settings.
     pub memories: Option<MemoriesToml>,
+
+    /// Settings for the experimental local thread context archive.
+    pub thread_context_archive: Option<ThreadContextArchiveToml>,
 
     /// User-level skill config entries keyed by SKILL.md path.
     pub skills: Option<SkillsConfig>,

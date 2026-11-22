@@ -33,6 +33,7 @@ use codex_config::config_toml::DEFAULT_PROJECT_DOC_MAX_BYTES;
 use codex_config::config_toml::ProjectConfig;
 use codex_config::config_toml::RealtimeAudioConfig;
 use codex_config::config_toml::RealtimeConfig;
+use codex_config::config_toml::ThreadArchiveAggressiveness;
 use codex_config::config_toml::ThreadStoreToml;
 use codex_config::config_toml::validate_model_providers;
 use codex_config::loader::load_config_layers_state;
@@ -1021,6 +1022,9 @@ pub struct Config {
 
     /// Memories subsystem settings.
     pub memories: MemoriesConfig,
+
+    /// Model guidance for local thread context archive use.
+    pub thread_archive_aggressiveness: ThreadArchiveAggressiveness,
 
     /// Directory containing all Codex state (defaults to `~/.codex` but can be
     /// overridden by the `CODEX_HOME` environment variable).
@@ -4747,6 +4751,11 @@ impl Config {
                 })
                 .transpose()?,
             memories: memories_config,
+            thread_archive_aggressiveness: cfg
+                .thread_context_archive
+                .as_ref()
+                .and_then(|archive| archive.aggressiveness)
+                .unwrap_or_default(),
             agent_interrupt_message_enabled,
             codex_home,
             sqlite,

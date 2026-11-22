@@ -5021,6 +5021,30 @@
         }
       ]
     },
+    "ThreadArchiveAggressiveness": {
+      "description": "How proactively the model archives and retrieves this thread's context.",
+      "enum": [
+        "low",
+        "balanced",
+        "high"
+      ],
+      "type": "string"
+    },
+    "ThreadContextArchiveToml": {
+      "additionalProperties": false,
+      "description": "Settings for the experimental local thread context archive.",
+      "properties": {
+        "aggressiveness": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ThreadArchiveAggressiveness"
+            }
+          ],
+          "description": "Model guidance for archive and retrieval frequency. Defaults to balanced."
+        }
+      },
+      "type": "object"
+    },
     "ThreadStoreToml": {
       "oneOf": [
         {
@@ -8994,6 +9018,14 @@
     "suppress_unstable_features_warning": {
       "description": "Suppress warnings about unstable (under development) features.",
       "type": "boolean"
+    },
+    "thread_context_archive": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/ThreadContextArchiveToml"
+        }
+      ],
+      "description": "Settings for the experimental local thread context archive."
     },
     "thread_unload_delay_secs": {
       "description": "Seconds a thread must have no subscribers and no activity before app-server unloads it. Defaults to 60 (1 minute); zero unloads immediately. Resolved when each thread is loaded; request config overrides apply per thread.",
