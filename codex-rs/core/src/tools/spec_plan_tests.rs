@@ -3440,12 +3440,12 @@ async fn thread_memory_aggressiveness_changes_archive_and_retrieval_guidance() {
     for (level, archive, read) in [
         (
             Level::Low,
-            "only when it is clearly no longer needed",
+            "from earlier turns when it is clearly no longer needed",
             "when its omitted details are needed",
         ),
         (
             Level::Balanced,
-            "no longer important for the task",
+            "from earlier turns that is no longer needed",
             "whenever its omitted details may matter",
         ),
         (
@@ -3475,9 +3475,11 @@ async fn thread_memory_aggressiveness_changes_archive_and_retrieval_guidance() {
             tool.description
                 .contains("The original conversation remains visible to the user")
         );
-        assert!(tool.description.contains(
-            "System/developer messages and incomplete tool-call pairs are never eligible"
-        ));
+        assert!(tool.description.contains("System/developer messages"));
+        assert!(
+            tool.description
+                .contains("incomplete tool-call pairs are never eligible")
+        );
         assert!(
             tool.description
                 .contains("completed call inputs remain unchanged")

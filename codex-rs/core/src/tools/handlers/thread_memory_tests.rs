@@ -45,3 +45,26 @@ fn full_reads_report_bounds_without_silent_truncation() {
     );
     assert_eq!(bounded_read(&entry, &args, 2000).unwrap()["text"], text);
 }
+
+#[test]
+fn tiny_spans_fail_net_savings_policy() {
+    let summary = "short summary";
+    let text = "short";
+    let mut entry = ArchiveRecord {
+        handle: Uuid::new_v4().to_string(),
+        item_id: "msg_short".into(),
+        role: "user".into(),
+        position: 0,
+        content_index: 0,
+        start_byte: 0,
+        end_byte: text.len(),
+        source_sha256: text_sha256(text),
+        text_sha256: text_sha256(text),
+        summary: summary.into(),
+        text: text.into(),
+        estimated_original_tokens: 1,
+        estimated_placeholder_tokens: 0,
+    };
+    entry.estimated_placeholder_tokens = approx_token_count(&entry.placeholder());
+    assert!(entry.saved_tokens() < MIN_TOKENS_SAVED);
+}

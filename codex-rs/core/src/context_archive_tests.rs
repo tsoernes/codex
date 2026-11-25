@@ -110,3 +110,68 @@ fn duplicate_item_ids_are_never_archived() {
     let items = vec![item.clone(), item];
     assert_eq!(eligibility(&items), vec![false, false]);
 }
+
+#[test]
+fn thread_memory_outputs_are_never_archived() {
+    let call: ResponseItem = serde_json::from_value(serde_json::json!({
+        "type": "function_call", "id": "fc_memory", "call_id": "memory-call",
+        "name": "thread_memory", "arguments": "{\"action\":\"read\"}", "status": "completed"
+    }))
+    .unwrap();
+    let output: ResponseItem = serde_json::from_value(serde_json::json!({
+        "type": "function_call_output", "id": "fco_memory", "call_id": "memory-call",
+        "output": "full archived source"
+    }))
+    .unwrap();
+    assert_eq!(eligibility(&[call, output]), vec![false, false]);
+}
+
+#[test]
+fn turn_identity_is_available_for_active_turn_policy() {
+    let mut item = message("user", "current request");
+    item.set_turn_id_if_missing("turn-current");
+    assert_eq!(item.turn_id(), Some("turn-current"));
+}
+
+#[test]
+fn earlier_memory_reads_are_transient_in_model_context() -> io::Result<()> {
+    use serde_json::json;
+    let mut call: ResponseItem = serde_json::from_value(json!({
+        "type": "function_call", "id": "fc_read", "call_id": "read-call",
+        "name": "thread_memory", "arguments": "{\"action\":\"read\",\"handle\":\"memory-1\"}",
+        "status": "completed"
+    }))
+    .unwrap();
+    call.set_turn_id_if_missing("earlier-turn");
+    let mut output: ResponseItem = serde_json::from_value(json!({
+        "type": "function_call_output", "id": "fco_read", "call_id": "read-call",
+        "output": "large restored archived source; exact historical detail remains relevant only in the read turn. ".repeat(20)
+    }))
+    .unwrap();
+    output.set_turn_id_if_missing("earlier-turn");
+
+    let mut same_turn = vec![call.clone(), output.clone()];
+    let no_replacement = project_with_transient_reads(&mut same_turn, &[], "earlier-turn")?;
+    assert_eq!(no_replacement.spans, 0);
+    let ResponseItem::FunctionCallOutput {
+        output: same_turn_output,
+        ..
+    } = &same_turn[1]
+    else {
+        unreachable!()
+    };
+    assert!(
+        matches!(&same_turn_output.body, FunctionCallOutputBody::Text(text) if text.contains("large restored archived source"))
+    );
+
+    let mut next_turn = vec![call, output];
+    let savings = project_with_transient_reads(&mut next_turn, &[], "next-turn")?;
+    assert!(savings.saved_tokens() > 0);
+    let ResponseItem::FunctionCallOutput { output, .. } = &next_turn[1] else {
+        unreachable!()
+    };
+    assert!(
+        matches!(&output.body, FunctionCallOutputBody::Text(text) if text.contains("Re-read") && !text.contains("large restored archived source"))
+    );
+    Ok(())
+}

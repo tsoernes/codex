@@ -9,6 +9,7 @@ use codex_protocol::models::{
     ResponseItem,
 };
 use codex_thread_context_archive::{ArchiveRecord, ArchiveStore, ProjectionSavings, project_text};
+use codex_utils_output_truncation::approx_token_count;
 use std::io;
 
 /// Avoid persistence in ephemeral or non-local thread stores.
@@ -41,14 +42,105 @@ pub(crate) async fn project_for_session(
     let records = tokio::task::spawn_blocking(move || store.list())
         .await
         .map_err(io::Error::other)??;
-    project(items, &records)
+    project_with_transient_reads(items, &records, &turn.sub_id)
+}
+
+/// Rehydrate a memory only for the turn that requested it. Later provider
+/// requests retain a pointer, while the durable transcript keeps the full tool
+/// result for the user and for auditability.
+pub(crate) fn project_with_transient_reads(
+    items: &mut [ResponseItem],
+    records: &[ArchiveRecord],
+    current_turn_id: &str,
+) -> io::Result<ProjectionSavings> {
+    let mut result = project(items, records)?;
+    use std::collections::HashMap;
+    let reads: HashMap<String, String> = items
+        .iter()
+        .filter_map(|item| {
+            let ResponseItem::FunctionCall {
+                call_id,
+                name,
+                arguments,
+                ..
+            } = item
+            else {
+                return None;
+            };
+            if name != "thread_memory" {
+                return None;
+            }
+            let arguments: serde_json::Value = serde_json::from_str(arguments).ok()?;
+            if arguments.get("action").and_then(serde_json::Value::as_str) != Some("read") {
+                return None;
+            }
+            Some((
+                call_id.as_str().to_string(),
+                arguments.get("handle")?.as_str()?.to_string(),
+            ))
+        })
+        .collect();
+
+    for item in items.iter_mut() {
+        let is_current_turn = item.turn_id() == Some(current_turn_id);
+        let ResponseItem::FunctionCallOutput {
+            call_id: Some(call_id),
+            output,
+            ..
+        } = item
+        else {
+            continue;
+        };
+        if is_current_turn {
+            continue;
+        }
+        let Some(handle) = reads.get(call_id.as_str()) else {
+            continue;
+        };
+        let replacement = format!(
+            "Archived memory {handle} was read in an earlier turn; its full result was removed from model context. Re-read that handle only if its omitted details are needed now."
+        );
+        match &mut output.body {
+            FunctionCallOutputBody::Text(text) => {
+                if approx_token_count(text) <= approx_token_count(&replacement) {
+                    continue;
+                }
+                result.spans = result.spans.saturating_add(1);
+                result.original_tokens = result
+                    .original_tokens
+                    .saturating_add(approx_token_count(text));
+                result.placeholder_tokens = result
+                    .placeholder_tokens
+                    .saturating_add(approx_token_count(&replacement));
+                *text = replacement;
+            }
+            FunctionCallOutputBody::ContentItems(parts) => {
+                for part in parts.iter_mut() {
+                    if let FunctionCallOutputContentItem::InputText { text } = part {
+                        if approx_token_count(text) <= approx_token_count(&replacement) {
+                            continue;
+                        }
+                        result.spans = result.spans.saturating_add(1);
+                        result.original_tokens = result
+                            .original_tokens
+                            .saturating_add(approx_token_count(text));
+                        result.placeholder_tokens = result
+                            .placeholder_tokens
+                            .saturating_add(approx_token_count(&replacement));
+                        *text = replacement.clone();
+                    }
+                }
+            }
+        }
+    }
+    Ok(result)
 }
 
 /// Compute eligibility in linear time. Tool outputs are eligible only when
 /// their sole matching call occurs earlier and is complete.
 pub(crate) fn eligibility(items: &[ResponseItem]) -> Vec<bool> {
     use std::collections::HashMap;
-    let mut calls: HashMap<(u8, &str), (usize, usize, bool)> = HashMap::new();
+    let mut calls: HashMap<(u8, &str), (usize, usize, bool, bool)> = HashMap::new();
     let mut outputs: HashMap<(u8, &str), usize> = HashMap::new();
     let mut ids: HashMap<&str, usize> = HashMap::new();
     for (position, item) in items.iter().enumerate() {
@@ -57,30 +149,46 @@ pub(crate) fn eligibility(items: &[ResponseItem]) -> Vec<bool> {
         }
         let call = match item {
             ResponseItem::FunctionCall {
-                call_id, status, ..
+                call_id,
+                status,
+                name,
+                ..
             } => Some((
                 0,
                 call_id.as_str(),
                 status.as_deref().is_none_or(|status| status == "completed"),
+                name != "thread_memory",
             )),
             ResponseItem::LocalShellCall {
                 call_id: Some(call_id),
                 status,
                 ..
-            } => Some((0, call_id.as_str(), *status == LocalShellStatus::Completed)),
+            } => Some((
+                0,
+                call_id.as_str(),
+                *status == LocalShellStatus::Completed,
+                true,
+            )),
             ResponseItem::CustomToolCall {
-                call_id, status, ..
+                call_id,
+                status,
+                name,
+                ..
             } => Some((
                 1,
                 call_id.as_str(),
                 status.as_deref().is_none_or(|status| status == "completed"),
+                name != "thread_memory",
             )),
             _ => None,
         };
-        if let Some((kind, call_id, complete)) = call {
-            let entry = calls.entry((kind, call_id)).or_insert((0, position, true));
+        if let Some((kind, call_id, complete, archiveable_output)) = call {
+            let entry = calls
+                .entry((kind, call_id))
+                .or_insert((0, position, true, true));
             entry.0 += 1;
             entry.2 &= complete;
+            entry.3 &= archiveable_output;
         }
         let output = match item {
             ResponseItem::FunctionCallOutput {
@@ -133,13 +241,13 @@ pub(crate) fn eligibility(items: &[ResponseItem]) -> Vec<bool> {
 fn valid_pair(
     key: (u8, &str),
     position: usize,
-    calls: &std::collections::HashMap<(u8, &str), (usize, usize, bool)>,
+    calls: &std::collections::HashMap<(u8, &str), (usize, usize, bool, bool)>,
     outputs: &std::collections::HashMap<(u8, &str), usize>,
 ) -> bool {
     calls
         .get(&key)
-        .is_some_and(|(count, call_position, complete)| {
-            *count == 1 && *complete && *call_position < position
+        .is_some_and(|(count, call_position, complete, archiveable_output)| {
+            *count == 1 && *complete && *archiveable_output && *call_position < position
         })
         && outputs.get(&key) == Some(&1)
 }
