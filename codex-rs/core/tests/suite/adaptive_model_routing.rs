@@ -477,6 +477,81 @@ async fn all_scope_simple_answer_completes_without_escalation_or_provider_usage(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn all_scope_tolerates_repeated_route_call_after_selection() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let server = start_mock_server().await;
+    let responses = mount_sse_sequence(
+        &server,
+        vec![
+            sse(vec![
+                ev_response_created("route"),
+                ev_function_call_with_namespace(
+                    "route-call",
+                    "functions",
+                    "codex_route_model",
+                    &json!({"tier": "simple"}).to_string(),
+                ),
+                ev_completed("route"),
+            ]),
+            sse(vec![
+                ev_response_created("repeated-route"),
+                ev_function_call_with_namespace(
+                    "repeated-route-call",
+                    "functions",
+                    "codex_route_model",
+                    &json!({"tier": "simple"}).to_string(),
+                ),
+                ev_completed("repeated-route"),
+            ]),
+            sse(vec![
+                ev_response_created("exec"),
+                ev_custom_tool_call("shell-call", "exec", "text('ROUTING_REPEAT_WORKED')"),
+                ev_completed("exec"),
+            ]),
+            sse(vec![
+                ev_response_created("answer"),
+                ev_assistant_message("answer-message", "Done."),
+                ev_completed("answer"),
+            ]),
+        ],
+    )
+    .await;
+    let test = test_codex()
+        .with_model(REGULAR_MODEL)
+        .with_config(|config| {
+            config.agent_model_routing_scope = Some(AgentModelRoutingScope::All);
+            config.agent_simple_model = SIMPLE_MODEL.to_string();
+        })
+        .build_with_auto_env(&server)
+        .await?;
+
+    test.submit_text_turn("Run the local verification command")
+        .await?;
+
+    let requests = responses.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(
+        input_tool_names(&requests[1].body_json())
+            .iter()
+            .all(|tool| tool != "codex_route_model")
+    );
+    assert_eq!(
+        requests[2].function_call_output_content_and_success("repeated-route-call"),
+        Some((
+            Some(
+                "The main-thread model has already been selected. Continue with the normal task tools."
+                    .to_string()
+            ),
+            None
+        ))
+    );
+
+    test.codex.shutdown_and_wait().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn subagents_only_scope_does_not_route_main_thread_messages() -> Result<()> {
     skip_if_no_network!(Ok(()));
 

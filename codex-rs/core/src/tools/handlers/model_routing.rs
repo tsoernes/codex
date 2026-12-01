@@ -71,6 +71,13 @@ impl ToolExecutor<ToolInvocation> for RouteModelHandler {
                     ));
                 }
             };
+            if invocation.turn.adaptive_model_routing_state() != AdaptiveModelRoutingState::Pending
+            {
+                return Ok(boxed_tool_output(FunctionToolOutput::from_text(
+                    "The main-thread model has already been selected. Continue with the normal task tools.".to_string(),
+                    Some(true),
+                )));
+            }
             apply_routing_selection(&invocation, target).await?;
             let model = match target {
                 AdaptiveModelRoutingState::Simple => {

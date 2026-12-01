@@ -1428,6 +1428,14 @@ fn add_core_utility_tools(context: &CoreToolPlanContext<'_>, registry: &mut Tool
     let features = turn_context.config.features.get();
     let environment_mode = tool_environment_mode(context.environments);
 
+    if turn_context.config.agent_model_routing_scope
+        == Some(codex_config::config_toml::AgentModelRoutingScope::All)
+        && !turn_context.session_source.is_non_root_agent()
+        && turn_context.adaptive_model_routing_state()
+            != crate::session::turn_context::AdaptiveModelRoutingState::Pending
+    {
+        registry.register_trusted_with_exposure(Arc::new(RouteModelHandler), ToolExposure::Hidden);
+    }
     if context.thread_archive_available {
         // A nested code-mode call can impose an unknown output truncation limit.
         // Keep this tool direct so a full read is never silently cut down there.
