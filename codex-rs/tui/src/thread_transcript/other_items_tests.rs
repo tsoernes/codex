@@ -219,5 +219,5 @@ fn archive_notice_preserves_summary_handle_and_transcript_fallback() {
     assert!(lines.contains("Context archived: older details"));
     assert!(lines.contains("memory-1"));
     assert!(lines.contains("200 tokens saved"));
-    assert!(lines.contains("See original in transcript"));
+    assert!(lines.contains("Original retained in transcript"));
 }

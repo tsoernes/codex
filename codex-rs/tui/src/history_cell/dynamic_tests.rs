@@ -1,6 +1,36 @@
 //! Dynamic tool projections keep truthful status and bounded previews without losing detail.
 
 use super::*;
+
+#[test]
+fn thread_memory_read_is_visible_and_expandable() {
+    let item = ThreadItemPayload::DynamicToolCall {
+        id: "read-1".into(),
+        namespace: None,
+        tool: "thread_memory".into(),
+        arguments: serde_json::json!({"action": "read", "handle": "memory-1"}),
+        status: DynamicToolCallStatus::Completed,
+        content_items: Some(vec![DynamicToolCallOutputContentItem::InputText {
+            text: "Memory memory-1 restored.\noriginal archived text".into(),
+        }]),
+        success: Some(true),
+        duration_ms: None,
+    };
+    let cell = DynamicToolCallCell::from_item(item).expect("memory read item");
+    let compact = visible_lines(cell.compact_hyperlink_lines(120))
+        .into_iter()
+        .map(|line| line.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let expanded = visible_lines(cell.expanded_hyperlink_lines(120))
+        .into_iter()
+        .map(|line| line.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(compact.contains("Restored memory memory-1"), "{compact}");
+    assert!(compact.contains("Show more"), "{compact}");
+    assert!(expanded.contains("original archived text"), "{expanded}");
+}
 use crate::test_support::PathBufExt;
 use crate::test_support::test_path_buf;
 use crate::thread_transcript::RawReasoningVisibility;

@@ -344,10 +344,10 @@ pub(crate) fn new_info_event(message: String, hint: Option<String>) -> PlainHist
 /// Keep the original transcript visible while explaining the model-context substitution.
 pub(crate) fn new_context_archive_event(
     item: &codex_app_server_protocol::ContextArchiveItem,
-    codex_home: Option<&std::path::Path>,
-    thread_id: Option<&str>,
+    _codex_home: Option<&std::path::Path>,
+    _thread_id: Option<&str>,
 ) -> WebHyperlinkHistoryCell {
-    use crate::terminal_hyperlinks::{HyperlinkLine, TerminalHyperlink};
+    use crate::terminal_hyperlinks::HyperlinkLine;
     let title = HyperlinkLine::new(
         vec![
             "• ".dim(),
@@ -369,15 +369,9 @@ pub(crate) fn new_context_archive_event(
         )
         .dark_gray(),
     ));
-    let mut more = HyperlinkLine::new(Line::from("  See more (open local archive)"));
-    let link = codex_home.zip(thread_id).and_then(|(home, id)| {
-        TerminalHyperlink::thread_memory_file(2..10, home, id, &item.handle)
-    });
-    if let Some(link) = link {
-        more.hyperlinks.push(link);
-    } else {
-        more = HyperlinkLine::new(Line::from("  See original in transcript"));
-    }
+    let more = HyperlinkLine::new(Line::from(
+        "  Original retained in transcript; retrieval appears as an expandable tool call",
+    ));
     WebHyperlinkHistoryCell::new_hyperlink_lines(vec![title, source, details, more])
 }
 

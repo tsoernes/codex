@@ -136,6 +136,11 @@ impl DynamicToolCallData {
         matches!(self.status, DynamicToolCallStatus::InProgress)
     }
 
+    fn is_thread_memory_read(&self) -> bool {
+        self.name == "thread_memory"
+            && self.arguments.get("action").and_then(Value::as_str) == Some("read")
+    }
+
     fn header(&self) -> Line<'static> {
         let (marker, verb) = if self.interrupted {
             ("•".red().bold(), "Interrupted")
@@ -146,13 +151,29 @@ impl DynamicToolCallData {
                 DynamicToolCallStatus::Failed => ("•".red().bold(), "Failed"),
             }
         };
-        let mut line = Line::from(vec![
-            marker,
-            " ".into(),
-            verb.bold(),
-            " ".into(),
-            self.name.clone().fg(accent_color()),
-        ]);
+        let mut line =
+            if self.is_thread_memory_read() && self.status == DynamicToolCallStatus::Completed {
+                let handle = self
+                    .arguments
+                    .get("handle")
+                    .and_then(Value::as_str)
+                    .unwrap_or("memory")
+                    .to_owned();
+                Line::from(vec![
+                    marker,
+                    " Restored ".bold().into(),
+                    "memory ".into(),
+                    handle.fg(accent_color()),
+                ])
+            } else {
+                Line::from(vec![
+                    marker,
+                    " ".into(),
+                    verb.bold(),
+                    " ".into(),
+                    self.name.clone().fg(accent_color()),
+                ])
+            };
         if let Some(duration_ms) = self.duration_ms.filter(|duration| *duration >= 0) {
             line.push_span(format!(" · {duration_ms}ms").dim());
         }
@@ -223,6 +244,12 @@ impl HistoryCell for DynamicToolCallCell {
                 if index == 0 { "  └ " } else { "    " }.dim(),
             );
             lines.push(clipped_line(line.dim(), width));
+        }
+        if data.is_thread_memory_read() && !data.is_active() {
+            lines.push(clipped_line(
+                Line::from("  Show more · Ctrl+T expands the restored text".dim()),
+                width,
+            ));
         }
         lines
     }

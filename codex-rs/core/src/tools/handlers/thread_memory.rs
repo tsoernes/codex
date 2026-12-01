@@ -7,6 +7,8 @@ use crate::tools::context::{
 };
 use crate::tools::handlers::parse_arguments;
 use crate::tools::registry::{CoreToolRuntime, ToolExecutor};
+use codex_protocol::dynamic_tools::DynamicToolCallOutputContentItem;
+use codex_protocol::items::{DynamicToolCallItem, DynamicToolCallStatus, TurnItem};
 use codex_protocol::models::{ResponseInputItem, ResponseItem};
 use codex_thread_context_archive::{ArchiveRecord, ArchiveStore, text_sha256};
 use codex_tools::{JsonSchema, ResponsesApiTool, ToolName, ToolSpec};
@@ -390,7 +392,55 @@ async fn read(
     let bound = remaining.map_or(MAX_RESULT_TOKENS, |n| {
         n.saturating_sub(1000).min(MAX_RESULT_TOKENS)
     });
-    bounded_read(&entry, args, bound)
+    let result = bounded_read(&entry, args, bound)?;
+    let display_item = read_display_item(invocation, args, &result);
+    invocation
+        .session
+        .emit_turn_item_started(&invocation.turn, &display_item)
+        .await;
+    invocation
+        .session
+        .emit_turn_item_completed(&invocation.turn, display_item)
+        .await;
+    Ok(result)
+}
+
+/// Publish a display-only item for reversible retrieval. This is not added to
+/// model history: the full read result remains transient, while the TUI keeps
+/// an expandable, replayable record of the retrieval.
+fn read_display_item(invocation: &ToolInvocation, args: &Arguments, result: &Value) -> TurnItem {
+    let arguments = match &invocation.payload {
+        ToolPayload::Function { arguments } => serde_json::from_str(arguments)
+            .unwrap_or_else(|_| json!({"action": "read", "handle": args.handle})),
+        ToolPayload::ToolSearch { .. } | ToolPayload::Custom { .. } => {
+            json!({"action": "read", "handle": args.handle})
+        }
+    };
+    let output = if let Some(text) = result.get("text").and_then(Value::as_str) {
+        format!(
+            "Memory {} restored (bytes {}..{} of {}).\n{}",
+            result["handle"].as_str().unwrap_or_default(),
+            result["start_byte"].as_u64().unwrap_or_default(),
+            result["end_byte"].as_u64().unwrap_or_default(),
+            result["total_bytes"].as_u64().unwrap_or_default(),
+            text
+        )
+    } else {
+        result.to_string()
+    };
+    TurnItem::DynamicToolCall(DynamicToolCallItem {
+        id: invocation.call_id.clone(),
+        namespace: None,
+        tool: TOOL_NAME.into(),
+        arguments,
+        status: DynamicToolCallStatus::Completed,
+        content_items: Some(vec![DynamicToolCallOutputContentItem::InputText {
+            text: output,
+        }]),
+        success: Some(true),
+        error: None,
+        duration: None,
+    })
 }
 
 fn bounded_read(
